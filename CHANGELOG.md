@@ -23,6 +23,15 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **`challenge-tools`: the helpers of a submitting repository are a package.** New `python/` holds a
+  Python package with the `challenge` command (`check-forecast`, `check-model`, `cleanup`, `settings`)
+  and readers for the challenge's targets (`challenge_tools.s3.read_table`), moved out of the example
+  submission, where each repository kept its own copy. They read the challenge's own rules, so one
+  version serves every challenge; install a release with
+  `pip install "challenge-tools[s3,parquet] @ git+https://github.com/eco4cast/challenge-ci@v0.2.0#subdirectory=python"`.
+  New reusable workflow `_check-submission.yaml` (the checks, on each push of a submitting repository),
+  a Python tests workflow, and the release stamps the package version and the `@main` in the workflow.
+  The private-bucket reader no longer fails for want of its key (the old copy did not read it).
 - **The model description questions are the challenge's to adjust, and are checked.** New config
   `model_questions` changes the EFI questions (their text, valid `answers`, `strict`, `required`,
   `help`) or adds questions of the challenge's own (shown on the model page); the defaults are in

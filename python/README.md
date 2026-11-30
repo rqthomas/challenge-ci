@@ -1,0 +1,40 @@
+# challenge-tools
+
+Tools for a repository that submits forecasts to a forecasting challenge built on
+[challenge-ci](https://github.com/eco4cast/challenge-ci). They are the same for every challenge: they
+read the challenge's own rules (its configuration, and the questions and sites it publishes), so one
+version works with any of them.
+
+```sh
+pip install "challenge-tools[s3,parquet] @ git+https://github.com/eco4cast/challenge-ci@main#subdirectory=python"
+# pin a release instead of main: ...challenge-ci@v0.2.0#subdirectory=python
+```
+
+`[s3]` adds boto3, to read a private bucket with a key; `[parquet]` adds pyarrow, to read the targets
+when they are a parquet file. Python 3.9 or newer.
+
+Run from the repository's top folder, which has `challenge.yaml`:
+
+| Command | What it does |
+|---|---|
+| `challenge check-forecast FILE` | Checks a forecast file before you push it: the columns the challenge needs, one model, dates, the family's parameters, duplicates, and (with the challenge's configuration) the rows the challenge would keep and drop. |
+| `challenge check-model` | Checks the model description in `challenge-model.yaml` against the challenge's own questions and valid answers. `--questions` lists them. |
+| `challenge cleanup` | Deletes forecast files from `forecasts/` once every challenge has processed them. `--dry-run` first. |
+| `challenge settings` | Prints the targets, sites and results addresses found from `challenge.yaml`. |
+
+`challenge.yaml` names the challenge: its `project_id`, its `theme` and its configuration file (a path or an
+address). Everything else is found from there; see the example submission
+([challenge-template-example-submission](https://github.com/rqthomas/challenge-template-example-submission)).
+
+In Python: `from challenge_tools import settings` (`settings.url("targets_url")`) and
+`from challenge_tools.s3 import read_table` read the targets, by URL or with `S3_KEY` and `S3_SECRET`.
+
+## Development
+
+```sh
+pip install -e "python[test]"
+pytest python
+```
+
+`src/challenge_tools/data/model_questions.yaml` is a copy of the engine's `inst/extdata/model_questions.yaml`
+(the defaults used when a challenge's own questions cannot be read); the engine's tests fail if the two differ.

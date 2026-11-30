@@ -1,0 +1,94 @@
+# The EFI model description questions: the keys of a model in challenge-model.yaml, their valid
+# answers and how to choose. A challenge changes some, or adds its own, in the `model_questions`
+# setting of its configuration (see ?challengeci::model_questions). Answers are quoted so that
+# "No" and "Yes" stay text.
+#   answers   the valid answers; none means free text
+#   strict    a wrong answer is an error when a repository registers (default: true when there
+#             are answers); otherwise a warning
+#   required  a missing answer is reported, and recorded as Unknown
+- key: long_name
+  required: true
+  help: A name for the model.
+- key: description
+  required: true
+  help: How the model works, in your own words.
+- key: code_url
+  help: A link to the model's code.
+- key: contact_name
+  help: Your name. Listed only if `public_contact` is Yes.
+- key: public_contact
+  answers: ["No", "Yes"]
+  help: >-
+    May the challenge list your name? The owner of the repository is named by user name either way.
+- key: model_type
+  answers: [empirical, process-based, machine learning, multi-model ensemble]
+  strict: false
+  required: true
+  help: >-
+    The closest category: empirical (a statistical relationship fitted to data), process-based
+    (equations for the mechanisms), machine learning (a trained algorithm), multi-model ensemble
+    (combines models). Models are grouped by this text. Without it every uncertainty answer is
+    recorded as Unknown.
+- key: dynamic
+  answers: ["No", "Yes"]
+  required: true
+  help: >-
+    Yes only if tomorrow's forecast is built from today's forecast (a model that steps its state
+    forward). A regression on each day's inputs is No.
+- key: ic_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: >-
+    Initial conditions. Yes if the forecast starts from a set of initial states rather than one
+    value.
+- key: has_parameters
+  answers: ["No", "Yes and at least one is estimated from data", "Yes and none are estimated from data"]
+  required: true
+  help: >-
+    Parameters are the numbers in the model (coefficients, rates). Say whether any are estimated
+    from data.
+- key: parameter_uncertainty
+  answers: ["No", "Yes"]
+  required: true
+  help: >-
+    Yes only if the forecast members use different parameter values (from a posterior or a
+    bootstrap). One fitted set is No.
+- key: assimilation
+  answers: ["No", initial conditions, parameters, both initial conditions and parameters]
+  required: true
+  help: >-
+    Data assimilation updates estimates with each new observation (a filter, a Bayesian update).
+    Refitting the model from scratch each day is No.
+- key: assimilation_method
+  help: The method, if you assimilate data.
+- key: uses_drivers
+  answers: ["No", "Yes"]
+  required: true
+  help: Drivers are inputs from outside the system, such as weather.
+- key: driver_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: >-
+    Yes if an ensemble of driver values (the members of a weather ensemble) goes through the model.
+    A single deterministic forecast is No.
+- key: process_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: >-
+    Yes if the forecast adds model error (process noise, or draws from the residuals of the fit);
+    "estimated from data" when its size comes from observed residuals.
+- key: obs_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: >-
+    Yes if measurement noise is included, so intervals cover noisy observations, not only the true
+    state.
+- key: structural_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: >-
+    Yes if several different model structures are mixed (an ensemble of models). One model is No.
+- key: random_effects_uncertainty
+  answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
+  required: true
+  help: Yes if random effects (site, group or year deviations) are sampled.

@@ -179,3 +179,10 @@ test_that("a model's page shows the answers to the challenge's own questions, la
   expect_equal(page$labels$lake_depth, "Depth of the lake?")
   expect_null(model_json("a", registered, "x")$labels)
 })
+
+test_that("the Python tools carry the engine's default questions", {
+  copy <- test_path("..", "..", "python", "src", "challenge_tools", "data", "model_questions.yaml")
+  skip_if_not(file.exists(copy), "not running inside the repository")
+  expect_identical(readLines(copy), readLines(system.file("extdata", "model_questions.yaml",
+                                                           package = "challengeci")))
+})

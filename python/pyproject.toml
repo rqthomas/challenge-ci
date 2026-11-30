@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "challenge-tools"
+version = "0.0.1"
+description = "Tools for a repository that submits forecasts to a forecasting challenge built on challenge-ci: check a forecast file, check a model description, clean up processed forecasts."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["pandas", "pyyaml"]
+
+[project.optional-dependencies]
+s3 = ["boto3"]              # read a private bucket with a key
+parquet = ["pyarrow"]       # read the targets when they are a parquet file
+test = ["pytest"]
+
+[project.scripts]
+challenge = "challenge_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+challenge_tools = ["data/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

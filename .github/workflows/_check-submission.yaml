@@ -1,0 +1,75 @@
+# Check a submitting repository: the model description in challenge-model.yaml, and the forecast
+# files that a push or pull request added or changed, with the tools of the challenge-tools package
+# (python/ in this repository). Writes nothing and needs no secrets.
+#
+# Reusable: a submitting repository calls it from a short trigger workflow (see the example
+# submission's .github/workflows/check.yml), on pushes and pull requests that touch
+# challenge-model.yaml or forecasts/. It reads the challenge's own rules (challenge.yaml in the
+# repository names the challenge), so one version serves every challenge. A problem fails the run;
+# a warning does not.
+name: check-submission
+
+on:
+  workflow_call:
+    inputs:
+      check_model:
+        description: Check the model description.
+        type: boolean
+        default: true
+      check_forecasts:
+        description: Check the forecast files the push or pull request added or changed.
+        type: boolean
+        default: true
+      model_file:
+        description: The model description file.
+        type: string
+        default: challenge-model.yaml
+      forecasts_folder:
+        description: The folder of forecast files.
+        type: string
+        default: forecasts
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the tools
+        run: pip install "challenge-tools[parquet] @ git+https://github.com/eco4cast/challenge-ci@main#subdirectory=python"
+
+      - name: Check the model description
+        if: ${{ inputs.check_model }}
+        env:
+          MODEL_FILE: ${{ inputs.model_file }}
+        run: challenge check-model "$MODEL_FILE"
+
+      - name: Check the forecast files that changed
+        if: ${{ inputs.check_forecasts }}
+        env:
+          FOLDER: ${{ inputs.forecasts_folder }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          from="${BASE:-$BEFORE}"
+          if [ -z "$from" ] || [ "$from" = "0000000000000000000000000000000000000000" ]; then
+            files=$(git ls-files -- "$FOLDER")                        # a first push: every file
+          else
+            files=$(git diff --name-only --diff-filter=AM "$from" HEAD -- "$FOLDER")
+          fi
+          status=0
+          for file in $(echo "$files" | grep -E '\.csv(\.gz)?$' || true); do
+            echo "::group::$file"
+            challenge check-forecast "$file" || status=1
+            echo "::endgroup::"
+          done
+          if [ -z "$files" ]; then echo "No forecast files changed."; fi
+          exit $status

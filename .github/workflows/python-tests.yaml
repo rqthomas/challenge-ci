@@ -1,0 +1,28 @@
+# Tests of the challenge-tools package (python/) on pull requests and pushes that touch it.
+name: python-tests
+
+on:
+  pull_request:
+    paths:
+      - 'python/**'
+      - 'inst/extdata/model_questions.yaml'
+  push:
+    branches: main
+    paths:
+      - 'python/**'
+      - 'inst/extdata/model_questions.yaml'
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install "./python[test,s3,parquet]"
+      - run: pytest python
