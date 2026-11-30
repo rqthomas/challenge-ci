@@ -82,7 +82,7 @@ jobs:
           pyversion=$(echo "$VERSION" | sed -E 's/-rc\./rc/')
           sed -i -E "s/^version = .*/version = \"${pyversion}\"/" python/pyproject.toml
           sed -i -E "s/^__version__ = .*/__version__ = \"${pyversion}\"/" python/src/challenge_tools/__init__.py
-          if grep -nE "uses: .*challenge-ci/.*@main|challenge-ci:main|challenge-ci@main" $files; then
+          if grep -nE "uses: .*challenge-ci/.*@main|challenge-ci:main|git\+https://github\.com/[^ \"]*challenge-ci@main" $files; then
             echo "::error::Unstamped references remain"; exit 1
           fi
 
