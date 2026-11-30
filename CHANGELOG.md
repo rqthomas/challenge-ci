@@ -23,6 +23,9 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- The Targets page has one time-series card per target group, with the variable chosen in it
+  (buttons for up to six variables, a list for more), instead of a card per variable, so the page
+  does not grow with the number of targets. A variable's file is fetched when it is first chosen.
 - The forecast explorer offers the forecast made some days ago besides the latest one, so a
   forecast can be compared with what was observed over its whole horizon. New key
   `dashboard$earlier_forecast_days` (default: each variable's `max_horizon`); a variable with no
