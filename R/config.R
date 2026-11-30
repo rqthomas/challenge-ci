@@ -185,6 +185,11 @@ resolve_target_groups <- function(cfg) {
       group$duration <- unname(field("duration", as.character, NA_character_))
       group$max_horizon <- unname(field("max_horizon", as.numeric, NA_real_))
     }
+    # The baselines the variables name in `group_vars` become the group's `baselines`.
+    if (is.null(group$baselines)) {
+      named <- group_var_baselines(group)$baselines
+      if (length(named) > 0) group$baselines <- named
+    }
     durations <- unique(as.character(unlist(group$duration)))
     can_name <- is.null(group$targets_file) && is.null(group$targets_parquet_file) &&
       !is.null(group$targets_script) && length(durations) == 1 && !is.na(durations) &&
@@ -201,6 +206,67 @@ resolve_target_groups <- function(cfg) {
     cfg[["target_groups"]][[name]] <- group
   }
   cfg
+}
+
+# The baselines named in the variables' `group_vars` entries, as the group's `baselines`
+# list (see baselines.R), and the problems with them. A variable lists its baselines as a
+# mapping from model_id to settings:
+#
+# nolint start
+#   group_vars:
+#     chla:
+#       baselines:
+#         climatology: {}
+#         persistenceRW: {method: persistence_rw, transform: log}
+# nolint end
+#
+# (`climatology: {}` is the method named climatology, run daily.)
+#
+# A model that several variables list is one baseline over those variables: it runs once, with
+# their `transform`s by variable, and its other settings (`method`, `schedule` and any argument of
+# the method) must agree. A model every variable lists runs on all of them.
+group_var_baselines <- function(group) {
+  vars <- group$group_vars
+  variables <- names(vars)
+  by_model <- list()
+  problems <- character()
+  note <- function(...) problems <<- c(problems, paste0(...))
+  for (v in variables) {
+    entries <- vars[[v]]$baselines
+    if (!is.null(entries) && is.null(names(entries))) {
+      note("`", v, "`: `baselines` must map each model_id to its settings")
+      next
+    }
+    for (id in names(entries)) {
+      entry <- entries[[id]] %||% list()
+      known <- by_model[[id]]
+      method <- entry$method %||% id
+      schedule <- entry$schedule %||% "daily"
+      other <- entry[setdiff(names(entry), c("method", "schedule", "transform"))]
+      if (is.null(known)) {
+        known <- list(method = method, schedule = schedule, args = other, variables = character(),
+                      transform = list())
+      } else {
+        if (!identical(known$method, method) || !identical(known$schedule, schedule) ||
+              !identical(known$args, other)) {
+          note("`", id, "`: its `method`, `schedule` and other settings must be the same for ",
+               "every variable that lists it (`", v, "` differs)")
+        }
+      }
+      if (!is.null(entry$transform)) known$transform[[v]] <- entry$transform
+      known$variables <- c(known$variables, v)
+      by_model[[id]] <- known
+    }
+  }
+  baselines <- purrr::imap(by_model, function(b, id) {
+    args <- b$args
+    if (length(b$transform) > 0) args$transform <- b$transform
+    if (!setequal(b$variables, variables)) args$variables <- b$variables
+    out <- list(model_id = id, method = b$method, schedule = b$schedule)
+    if (length(args) > 0) out$args <- args
+    out
+  })
+  list(baselines = unname(baselines), problems = problems)
 }
 
 #' Every variable the challenge forecasts, as a tidy table
@@ -321,10 +387,12 @@ config_problems <- function(cfg) {
                            ago >= 1 && ago <= 3650 && ago == round(ago))) {
     add("error", "dashboard$earlier_forecast_days", "must be a whole number of days from 1 to 3650")
   }
-  citations <- cfg$dashboard$citations
-  if (!is.null(citations) &&
-        !(all(vapply(citations, rlang::is_string, logical(1))) && !anyNA(unlist(citations)))) {
-    add("error", "dashboard$citations", "must be a list of strings, one citation each")
+  for (where in list(c("citations"), c("dashboard", "citations"))) {
+    citations <- purrr::pluck(cfg, !!!where)
+    if (!is.null(citations) &&
+          !(all(vapply(citations, rlang::is_string, logical(1))) && !anyNA(unlist(citations)))) {
+      add("error", paste(where, collapse = "$"), "must be a list of strings, one citation each")
+    }
   }
   horizons <- cfg$dashboard$horizons
   if (!is.null(horizons)) {
@@ -418,6 +486,24 @@ config_problems <- function(cfg) {
       add("error", key, paste("every variable needs a `duration` and a `max_horizon`: give them",
                               "in its `group_vars` entry (or in the group's lists)"))
       next
+    }
+    # Baselines named in group_vars: their methods and schedules must exist.
+    named <- group_var_baselines(group)
+    for (message in named$problems) add("error", paste0(key, "$group_vars"), message)
+    if (!is.null(group$group_vars) && !identical(group$baselines, named$baselines) &&
+          length(named$baselines) > 0) {
+      add("warning", paste0(key, "$baselines"),
+          "the group lists `baselines`, so the ones in `group_vars` are not used")
+    }
+    for (b in group$baselines) {
+      if (!b$method %in% names(baseline_methods())) {
+        add("error", paste0(key, "$baselines$", b$model_id),
+            paste0("unknown method `", b$method, "`; methods: ",
+                   paste(names(baseline_methods()), collapse = ", ")))
+      }
+      if (!b$schedule %in% c("daily", "weekly")) {
+        add("error", paste0(key, "$baselines$", b$model_id), "`schedule` must be daily or weekly")
+      }
     }
     bad_duration <- durations[!is_iso_duration(durations)]
     if (length(bad_duration) > 0) {

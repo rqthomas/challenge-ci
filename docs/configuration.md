@@ -36,6 +36,8 @@ the stages that read it today. A stage is one of the workflows (`submissions`,
 | `project_id` | yes | Short challenge id, e.g. `neon4cast`. Forms the `project_id=` partition in buckets and appears in every forecast and score row. | submissions, scoring, catalog, dashboard |
 | `challenge_long_name` | | Full name, shown in the catalog and on the dashboard (and its title, unless `dashboard$title` is set). | catalog, dashboard |
 | `github_repo` | | `owner/repo` of this repository. The dashboard links to it; the catalog uses it when `catalog_config$catalog_repo` is not set. | catalog, dashboard |
+| `citations` | | How to cite the challenge and what it is built on: a list, one formatted reference per entry (`- "Thomas, R.Q. and C. Boettiger. 2026. ... https://doi.org/10.1002/ecs2.70682."`). The dashboard shows them on the home page (a "Citations" section) and on the Data page, with web addresses as links. The catalog takes the DOI of the first (the first `doi.org` address in it) as the catalog's DOI and `cite-as` link, and lists every citation that has a DOI as a publication. The check of the config's addresses requests the addresses in them. This is the one place to give citations; the older `catalog_config$citation_text` and `dashboard$citations` are still read, after it. | catalog, dashboard |
+| `host_url`, `host_name` | | The organisation hosting the challenge: its address and its name. The catalog lists it as the host of every model. (Before, `catalog_config$host_url` and `host_name`, which are still read.) | catalog |
 | `challenge_url` | | Public dashboard URL. Quarto builds the sitemap from it; the catalog links to it for models registered without a code link. | catalog, dashboard |
 | `example_model_id` | | Text that marks test models, default `example`. Models registered through the form whose id contains it get no catalog entry or metadata record. (A model described in a repository's `challenge-model.yaml` is always kept.) | catalog |
 
@@ -143,6 +145,8 @@ reading the parallel arrays directly.
 | `group_vars$<variable>$long_name` | the variable's name | The variable's long name, what the dashboard calls it and the catalog names it (`Daily_<long_name>`), e.g. `Water_temperature`. Without it (and without a sheet row) the variable's own name is used, with a warning. | dashboard, catalog |
 | `group_vars$<variable>$description` | | What the variable is, shown on the Targets page and in the catalog, e.g. `Surface Mean Daily Water Temperature (Celsius)`. | dashboard, catalog |
 | `group_vars$<variable>$latency` | | A text for the time between an observation and its appearance in the targets, e.g. `~ 3 days`, shown in the Targets page's table. | dashboard |
+| `group_vars$<variable>$baselines` | | The baseline (reference) forecasts made for this variable, as a mapping from `model_id` to its settings: `method` (one of `climatology`, `weekly_climatology`, `persistence_rw`, `mean`; default the model_id), `schedule` (`daily` or `weekly`; default `daily`), and the method's own settings, e.g. `transform: log` for the random walk of a positive variable. `climatology: {}` is the daily climatology; `persistenceRW: {method: persistence_rw, transform: log}` a random walk on the logarithm. A model that several variables list is made once, for those variables (its `transform`s by variable; its other settings must agree), and one that all of them list runs on all. The dashboard's skill is measured against the variable's `climatology` (or `weekly_climatology`). The group's `baselines` list is made from these; a group can instead list `baselines` itself (below). | baselines, dashboard |
+| `baselines` | | A group's baselines as a list of `{model_id, method, schedule, args}`, `args` with `variables` (default all of the group's), `horizon` and the method's settings (`transform: {<variable>: log}`). Leave it out and name the baselines in `group_vars$<variable>$baselines`, which this list is then made from; a group that lists `baselines` does not use those. | baselines, dashboard, submissions |
 | `group_vars$<variable>$var_doi` | | DOI of the paper describing this variable's forecasts, or `"None"`. | catalog |
 | `group_vars$<variable>$var_citation` | | Citation for that paper, or `"None"`. | catalog |
 
@@ -214,7 +218,7 @@ These settings drive the dashboard (`?render_dashboard`). All are optional.
 | `dashboard$tagline` | The sentence under the home page's heading. A generic one is used if unset. |
 | `dashboard$contact_email` | Contact address shown on the home and participation pages. |
 | `dashboard$registration_form_url` | Model registration form linked from the instructions, when the challenge does not read GitHub repositories. |
-| `dashboard$citations` | A list of further references to cite, one formatted citation per entry, such as the paper describing the infrastructure or the data (`- "Thomas, R.Q. and C. Boettiger. 2026. ... https://doi.org/10.1002/ecs2.70682."`). They are shown on the home page (a "Citations" section) and on the Data page, after `catalog_config$citation_text`, the challenge's own citation, which the catalog also uses. Web addresses in them become links. Not set: only `citation_text` is shown. |
+| `dashboard$citations` | Older name for further entries of `citations` (below), still read, after `citations`. Prefer `citations`. | dashboard |
 | `dashboard$example_submission_repo` | A GitHub repository (`owner/name`) with a working example submission. The participation page shows how to start from it when the challenge reads GitHub repositories. |
 | `dashboard$key_request_url` | Where a participant asks for a read-only key when `public_read` is `false`: an issue form, a web form or a `mailto:` link. Defaults to a mail to `contact_email`. |
 | `dashboard$n_plot_sites` | Sites per target group in forecast plots, taken from the group's `focal_sites`. Default 2. |
@@ -257,11 +261,11 @@ These settings drive the STAC catalog built by `run_stage("catalog")`
 | `documentation_url` | Challenge documentation site. Default: `challenge_url`. |
 | `forecasts_thumbnail`, `scores_thumbnail`, `summaries_thumbnail`, `targets_thumbnail`, `noaa_thumbnail`, `site_thumbnail` | Image for each collection. |
 | `forecasts_thumbnail_title`, `scores_thumbnail_title`, `summaries_thumbnail_title`, `targets_thumbnail_title`, `noaa_thumbnail_title`, `site_thumbnail_title` | Alt text for each image. |
-| `host_url`, `host_name` | Organisation hosting the challenge. |
+| `host_url`, `host_name` | Older place for the organisation hosting the challenge, still read when the top-level `host_url` and `host_name` are not set. |
 | `bbox` | Bounding box: `max_lat`, `min_lat`, `max_lon`, `min_lon`. Default: the extent of the sites in the site metadata. |
 | `site_type` | GeoJSON geometry type for the sites, e.g. `MultiPoint`. |
 | `site_metadata_url` | Site metadata CSV. Kept for the catalog and external tools; new code uses `sites$metadata_url`. |
-| `citation_doi`, `citation_doi_link`, `citation_text` | How to cite the challenge. |
+| `citation_doi`, `citation_doi_link`, `citation_text` | Older settings for the challenge's citation, still read: `citation_text` is added to `citations` (after them), and `citation_doi` and `citation_doi_link` replace the DOI the catalog takes from the first citation. Prefer `citations`, which needs none of them. |
 
 ## Not in the config
 

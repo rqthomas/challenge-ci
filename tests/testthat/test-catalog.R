@@ -215,3 +215,13 @@ test_that("the collection folders default to the standard names, and a catalog_p
   cfg$catalog_config$scores_path <- "my-catalog/scores"
   expect_equal(catalog_subdir(cfg, "scores_path", "scores"), "scores")
 })
+
+test_that("the host of the challenge is an identity setting, with the older catalog_config one as a fallback", {
+  cfg <- list(host_url = "https://example.org/host", host_name = "Host",
+              catalog_config = list(host_url = "https://example.org/old", host_name = "Old"))
+  expect_equal(challenge_host(cfg), list(url = "https://example.org/host", name = "Host"))
+  cfg$host_url <- NULL
+  cfg$host_name <- NULL
+  expect_equal(challenge_host(cfg), list(url = "https://example.org/old", name = "Old"))
+  expect_equal(challenge_host(list()), list(url = NULL, name = NULL))
+})

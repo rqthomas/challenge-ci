@@ -398,7 +398,7 @@ build_group_collection <- function(group, variables, ctx) {
   collection <- stac_collection(
     id = group, title = group,
     description = paste0("All variables for the ", group, " group."),
-    `sci:doi` = cfg$catalog_config$citation_doi,
+    `sci:doi` = challenge_citations(cfg)$doi[1],
     `sci:publications` = publications(cfg, written_vars),
     extensions = c("scientific", "table"),
     links = c(
@@ -424,13 +424,20 @@ build_group_collection <- function(group, variables, ctx) {
   TRUE
 }
 
-# The challenge's citation plus those of the variables, for sci:publications.
-# The config marks variables without a paper with var_doi "None".
+# The organisation hosting the challenge, from the identity settings `host_url` and
+# `host_name` (the older `catalog_config$host_url` and `host_name` are read too).
+challenge_host <- function(cfg) {
+  list(url = cfg[["host_url"]] %||% cfg[["catalog_config"]]$host_url,
+       name = cfg[["host_name"]] %||% cfg[["catalog_config"]]$host_name)
+}
+
+# The challenge's citations that have a DOI plus those of the variables, for
+# sci:publications. The config marks variables without a paper with var_doi "None".
 publications <- function(cfg, variables) {
-  cc <- cfg$catalog_config
+  own <- challenge_citations(cfg)
   pubs <- dplyr::distinct(
-    tibble::tibble(doi = c(cc$citation_doi, variables$var_doi),
-                   citation = c(cc$citation_text, variables$var_citation)),
+    tibble::tibble(doi = c(own$doi, variables$var_doi),
+                   citation = c(own$text, variables$var_citation)),
     .data$doi, .keep_all = TRUE
   )
   pubs <- pubs[!is.na(pubs$doi) & !pubs$doi %in% c("", "None"), ]
@@ -529,6 +536,7 @@ model_item <- function(m, dates, var, group, partition, ctx) {
   } else {
     list(url = cfg$challenge_url, name = cfg$challenge_long_name)
   }
+  host <- challenge_host(cfg)
   title <- paste(var$label, var$long_name)
 
   list(
@@ -555,7 +563,7 @@ model_item <- function(m, dates, var, group, partition, ctx) {
       end_datetime = stac_datetime(dates$last),
       providers = list(
         c(producer, list(roles = list("producer", "processor", "licensor"))),
-        list(url = cc$host_url, name = cc$host_name, roles = list("host"))
+        list(url = host$url, name = host$name, roles = list("host"))
       ),
       license = "CC0-1.0",
       keywords = as.list(c(ctx$spec$keyword, cfg$project_id, group, m, var$long_name,

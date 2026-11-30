@@ -60,7 +60,7 @@ stac_standard_links <- function(cfg, parent, root) {
     stac_link("parent", parent),
     stac_link("root", root),
     stac_link("self", "collection.json"),
-    stac_link("cite-as", cc$citation_doi_link, type = NULL),
+    stac_link("cite-as", challenge_citations(cfg)$doi_link[1], type = NULL),
     # The challenge's own site, unless the config points elsewhere.
     stac_link("about", cc$about_string %||% cfg$challenge_url, "text/html",
               cc$about_title %||% cfg$challenge_long_name),

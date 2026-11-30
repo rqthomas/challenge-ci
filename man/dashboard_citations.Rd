@@ -2,10 +2,13 @@
 % Please edit documentation in R/dashboard.R
 \name{dashboard_citations}
 \alias{dashboard_citations}
+\alias{challenge_citations}
 \alias{citations_markdown}
-\title{The citations the dashboard shows}
+\title{The citations of the challenge}
 \usage{
 dashboard_citations(cfg)
+
+challenge_citations(cfg)
 
 citations_markdown(cfg)
 }
@@ -16,17 +19,24 @@ citations_markdown(cfg)
 \code{dashboard_citations()}: a character vector of the citations, none
 empty and none repeated. \code{citations_markdown()}: the same as a Markdown
 list, with each address as a link, or \code{""} when there are none.
+\code{challenge_citations()}: a tibble with one row per citation, its \code{text}, its
+\code{doi} (from the first \code{doi.org} address in it; \code{NA} when it has none) and
+\code{doi_link}. The older \code{catalog_config$citation_doi} and \code{citation_doi_link}
+replace those of the first citation when they are set.
 }
 \description{
-How to cite the challenge, on the home page and the Data page: first
-\code{catalog_config$citation_text} (the challenge's own, which the catalog also
-uses), then each entry of \code{dashboard$citations}, a list of further references
-such as the paper describing the infrastructure or the data. Each is a
-formatted reference as one string; web addresses in it become links.
+How to cite the challenge and what it is built on, in one list: the
+top-level \code{citations} setting, a list with one formatted reference as a string
+per entry. The dashboard shows them on the home page and the Data page, the
+catalog gives the first one's DOI to the catalog and lists every citation that
+has a DOI as a publication, and the check of the config's addresses requests the
+addresses written in them. The older settings, \code{catalog_config$citation_text} and
+\code{dashboard$citations}, are still read, after \code{citations}.
 }
 \examples{
-cfg <- list(catalog_config = list(citation_text = "A paper. https://doi.org/10.1/a."),
-            dashboard = list(citations = list("A second paper. https://doi.org/10.1/b.")))
+cfg <- list(citations = list("A paper. https://doi.org/10.1/a.",
+                             "A second paper. https://doi.org/10.1/b."))
 dashboard_citations(cfg)
 cat(citations_markdown(cfg))
+challenge_citations(cfg)
 }

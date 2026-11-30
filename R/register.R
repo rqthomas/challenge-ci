@@ -38,6 +38,31 @@ github_request <- function(path, accept = "application/vnd.github+json") {
   req
 }
 
+# Model ids compared without regard to case or the separators `_`, `.` and `-`: two ids with the
+# same key look like each other.
+model_id_key <- function(x) gsub("[_.-]", "", tolower(as.character(x)))
+
+# Model ids that already have forecasts or results published for the challenge, read from the
+# dashboard's public files (`data/models.json` and `data/results/index.json`), so that no key is
+# needed. An id that cannot be read is simply not known: nothing is returned for a challenge
+# without a dashboard address or when the site is unreachable.
+public_model_ids <- function(cfg) {
+  base <- cfg$challenge_url
+  if (!rlang::is_string(base) || !grepl("^https?://", base)) return(character())
+  read <- function(path) {
+    req <- httr2::request(paste0(sub("/*$", "/", base), "data/", path)) |>
+      httr2::req_user_agent("challengeci (https://github.com/eco4cast/challenge-ci)") |>
+      httr2::req_timeout(20) |>
+      httr2::req_retry(max_tries = 2, backoff = function(i) 2)
+    tryCatch(httr2::resp_body_json(httr2::req_perform(req)), error = function(e) NULL)
+  }
+  index <- read("models.json")
+  results <- read("results/index.json")
+  ids <- c(vapply(index$models, \(m) as.character(m$model_id %||% ""), ""),
+           unlist(lapply(results$results, \(r) unlist(r$models))))
+  unique(ids[!is.na(ids) & nzchar(ids)])
+}
+
 #' Find the repository named in a registration issue
 #'
 #' The issue form has two fields, "Repository" and "Forecast files". GitHub
@@ -77,10 +102,20 @@ parse_registration_issue <- function(body) {
 #' Check a repository and register it
 #'
 #' The checks behind the registration issue. The repository must be public and
-#' hold a valid `challenge-model.yaml` for this challenge, and none of its model
-#' ids may belong to a repository already in the registry. A model id that is
-#' already registered through the registration form is not taken over
-#' automatically: a maintainer has to confirm the repository is its owner's.
+#' hold a valid `challenge-model.yaml` for this challenge, and its model ids must
+#' be new:
+#'
+#' * an id is refused when it belongs to a repository already in the registry,
+#'   or is one of the challenge's own baselines (`climatology`, ...);
+#' * ids are compared without regard to case, `_`, `.` and `-`, so `My_Model` and
+#'   `my-model` are the same id for this purpose: a model id that only looks like
+#'   another is refused as well, since the two would be confused on the dashboard
+#'   and in the scores;
+#' * an id that is already registered through the registration form, or that has
+#'   forecasts published for the challenge (read from the dashboard's public
+#'   `data/models.json` and `data/results/index.json`, so no key is needed), is not
+#'   taken over automatically: a maintainer has to confirm the repository is its
+#'   owner's.
 #'
 #' @inheritParams config_get
 #' @param repo The repository, `host/owner/name` (see [normalize_repo()]).
@@ -110,25 +145,67 @@ check_registration <- function(cfg, repo, location = "repo") {
     return(reply("already_registered", paste0("`", repo, "` is already registered.")))
   }
 
+  quoted <- function(x) paste0("`", x, "`", collapse = ", ")
+  # "id is" / "ids are", "has" / "have", "s": words that follow the number of ids.
+  many <- function(x, one, several) if (length(x) > 1) several else one
+  choose_another <- ". Choose a different `model_id`"
+
+  # Ids that cannot be used: a baseline's, or another repository's (the same or one that only looks
+  # like it).
+  refused <- character()
+  baselines <- baseline_model_ids(cfg)
+  reserved <- unique(models[model_id_key(models) %in% model_id_key(baselines)])
+  if (length(reserved) > 0) {
+    own <- unique(baselines[model_id_key(baselines) %in% model_id_key(reserved)])
+    s <- many(reserved, "", "s")
+    message <- paste0("the model id", s, " ", quoted(reserved), " ", many(reserved, "is", "are"),
+                      " reserved for the challenge's own baseline", s, " ", quoted(own),
+                      choose_another)
+    refused <- c(refused, message)
+  }
   taken <- read_repo_models(cfg, registry)
   clash <- unique(taken$model_id[taken$model_id %in% models])
   if (length(clash) > 0) {
     other <- unique(taken$repo[taken$model_id %in% clash])
-    return(reply("invalid", paste0(
-      "I could not register `", repo, "`: the model id", if (length(clash) > 1) "s",
-      " ", paste0("`", clash, "`", collapse = ", "), " already belong", if (length(clash) == 1) "s",
-      " to ", paste0("`", other, "`", collapse = ", "), ". Choose a different `model_id`."
-    )))
+    message <- paste0("the model id", many(clash, "", "s"), " ", quoted(clash), " already belong",
+                      many(clash, "s", ""), " to ", quoted(other), choose_another)
+    refused <- c(refused, message)
+  }
+  lookalike <- setdiff(models[model_id_key(models) %in% model_id_key(taken$model_id)], clash)
+  for (id in lookalike) {
+    like <- unique(taken$model_id[model_id_key(taken$model_id) == model_id_key(id)])
+    other <- unique(taken$repo[taken$model_id %in% like])
+    message <- paste0("the model id `", id, "` is too like ", quoted(like), ", which belongs to ",
+                      quoted(other), " (ids are compared without regard to case, `_`, `.` and ",
+                      "`-`)", choose_another)
+    refused <- c(refused, message)
+  }
+  if (length(refused) > 0) {
+    return(reply("invalid", paste0("I could not register `", repo, "`: ",
+                                   paste(refused, collapse = "; "), ".")))
   }
 
+  # Ids that exist but belong to no repository yet: a form registration, or published forecasts.
   form <- tryCatch(read_sheet_models(cfg)$model_id, error = function(e) character())
-  held <- intersect(models, form)
+  published <- public_model_ids(cfg)
+  from_form <- unique(models[model_id_key(models) %in% model_id_key(form)])
+  from_published <- setdiff(unique(models[model_id_key(models) %in% model_id_key(published)]),
+                            from_form)
+  held <- c(from_form, from_published)
   if (length(held) > 0) {
+    from_form_why <- if (length(from_form) > 0) {
+      paste0(quoted(from_form), " already ", many(from_form, "has", "have"),
+             " a registration through the registration form")
+    }
+    published_why <- if (length(from_published) > 0) {
+      paste0(quoted(from_published), " already ", many(from_published, "has", "have"),
+             " forecasts published for this challenge")
+    }
+    why <- c(from_form_why, published_why)
     return(reply("needs_review", paste0(
-      "`", repo, "` is valid, but the model id", if (length(held) > 1) "s", " ",
-      paste0("`", held, "`", collapse = ", "), " already ", if (length(held) > 1) "have" else "has",
-      " a registration through the registration form. A maintainer will confirm that the ",
-      "repository belongs to the model's owner before adding it."
+      "`", repo, "` is valid, but the model id", many(held, "", "s"), " ",
+      paste(why, collapse = ", and "), ". A maintainer will confirm that the repository belongs ",
+      "to the model's owner before adding it."
     )))
   }
 

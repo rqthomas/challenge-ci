@@ -77,6 +77,7 @@ challenge_urls <- function(cfg) {
     list("catalog_config$catalog_repo", repo_url(cc$catalog_repo), "page"),
     list("catalog_config$about_string", cc$about_string, "page"),
     list("catalog_config$documentation_url", cc$documentation_url, "page"),
+    list("host_url", cfg$host_url, "page"),
     list("catalog_config$host_url", cc$host_url, "page"),
     list("catalog_config$citation_doi_link", cc$citation_doi_link, "page"),
     list("catalog_config$parent_catalog_url", cc$parent_catalog_url, "page"),
@@ -102,7 +103,7 @@ challenge_urls <- function(cfg) {
     }
   }
   # Addresses written in the citations.
-  text <- c(cc$citation_text, unlist(cfg$dashboard$citations))
+  text <- dashboard_citations(cfg)
   web_address <- "https?://[^[:space:]<>\"]*[^[:space:].,;:)<>\"]"
   written <- unlist(regmatches(text, gregexpr(web_address, text)))
   for (url in unique(written)) found <- c(found, list(list("citations", url, "page")))

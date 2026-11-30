@@ -54,28 +54,55 @@ dashboard_settings <- function(cfg) {
   settings
 }
 
-#' The citations the dashboard shows
+#' The citations of the challenge
 #'
-#' How to cite the challenge, on the home page and the Data page: first
-#' `catalog_config$citation_text` (the challenge's own, which the catalog also
-#' uses), then each entry of `dashboard$citations`, a list of further references
-#' such as the paper describing the infrastructure or the data. Each is a
-#' formatted reference as one string; web addresses in it become links.
+#' How to cite the challenge and what it is built on, in one list: the
+#' top-level `citations` setting, a list with one formatted reference as a string
+#' per entry. The dashboard shows them on the home page and the Data page, the
+#' catalog gives the first one's DOI to the catalog and lists every citation that
+#' has a DOI as a publication, and the check of the config's addresses requests the
+#' addresses written in them. The older settings, `catalog_config$citation_text` and
+#' `dashboard$citations`, are still read, after `citations`.
 #'
 #' @inheritParams config_get
 #' @return `dashboard_citations()`: a character vector of the citations, none
 #'   empty and none repeated. `citations_markdown()`: the same as a Markdown
 #'   list, with each address as a link, or `""` when there are none.
+#'   `challenge_citations()`: a tibble with one row per citation, its `text`, its
+#'   `doi` (from the first `doi.org` address in it; `NA` when it has none) and
+#'   `doi_link`. The older `catalog_config$citation_doi` and `citation_doi_link`
+#'   replace those of the first citation when they are set.
 #' @export
 #' @examples
-#' cfg <- list(catalog_config = list(citation_text = "A paper. https://doi.org/10.1/a."),
-#'             dashboard = list(citations = list("A second paper. https://doi.org/10.1/b.")))
+#' cfg <- list(citations = list("A paper. https://doi.org/10.1/a.",
+#'                              "A second paper. https://doi.org/10.1/b."))
 #' dashboard_citations(cfg)
 #' cat(citations_markdown(cfg))
+#' challenge_citations(cfg)
 dashboard_citations <- function(cfg) {
-  found <- trimws(as.character(c(cfg[["catalog_config"]]$citation_text,
+  found <- trimws(as.character(c(unlist(cfg[["citations"]]),
+                                 cfg[["catalog_config"]]$citation_text,
                                  unlist(cfg[["dashboard"]]$citations))))
   unique(found[!is.na(found) & nzchar(found)])
+}
+
+#' @rdname dashboard_citations
+#' @export
+challenge_citations <- function(cfg) {
+  text <- dashboard_citations(cfg)
+  # The first doi.org address in a citation, without the full stop that may follow it.
+  doi_address <- "https?://(dx\\.)?doi\\.org/[^[:space:]<>\"]*[^[:space:].,;:)<>\"]"
+  link <- vapply(text, function(x) {
+    found <- regmatches(x, regexpr(doi_address, x))
+    if (length(found) == 0) NA_character_ else found
+  }, character(1), USE.NAMES = FALSE)
+  doi <- sub("^https?://(dx\\.)?doi\\.org/", "", link)
+  # The older settings name the first citation's DOI.
+  if (length(text) > 0) {
+    link[1] <- cfg[["catalog_config"]]$citation_doi_link %||% link[1]
+    doi[1] <- cfg[["catalog_config"]]$citation_doi %||% doi[1]
+  }
+  tibble::tibble(text = text, doi = doi, doi_link = link)
 }
 
 #' @rdname dashboard_citations

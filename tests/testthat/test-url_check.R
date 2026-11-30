@@ -4,10 +4,10 @@
 url_config <- function() {
   list(
     project_id = "testcast", endpoint = "s3.example.org", public_read = FALSE,
-    challenge_url = "https://example.org/challenge/",
+    challenge_url = "https://example.org/challenge/", host_url = "https://example.org/host",
     github_repo = "owner/challenge",
     catalog_config = list(
-      about_string = "https://example.org/about", host_url = "https://example.org/",
+      about_string = "https://example.org/about", host_url = "https://example.org/old-host",
       citation_doi_link = "https://doi.org/10.1/a",
       citation_text = "A paper. https://doi.org/10.1/a. See also https://example.org/paper.",
       forecasts_thumbnail = "https://example.org/forecasts.png"),

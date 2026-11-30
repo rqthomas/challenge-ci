@@ -369,3 +369,41 @@ test_that("the forecast file offers the earlier forecast, unless it is not there
   expect_equal(ids(forecast_json(variable_row, "fcre", latest, empty_dashboard_table("analysis"),
                                  observations, now, earlier = same, earlier_days = 3)), "latest")
 })
+
+test_that("one citations list is the place to give citations; the older settings are still read", {
+  cfg <- list(citations = list("Carey, C. 2026. A paper. https://doi.org/10.1/a.",
+                               "Thomas, R.Q. 2026. Ecosphere. https://doi.org/10.1002/ecs2.70682."))
+  expect_equal(dashboard_citations(cfg), unlist(cfg$citations))
+  # The DOI of each citation is found in it, without the full stop after it.
+  own <- challenge_citations(cfg)
+  expect_equal(own$doi, c("10.1/a", "10.1002/ecs2.70682"))
+  expect_equal(own$doi_link, c("https://doi.org/10.1/a", "https://doi.org/10.1002/ecs2.70682"))
+  expect_true(is.na(challenge_citations(list(citations = list("No address.")))$doi))
+  expect_equal(nrow(challenge_citations(list())), 0)
+  # The older settings come after `citations`, with no repeats, and may name the first DOI.
+  old <- c(cfg, list(catalog_config = list(citation_text = "Older.", citation_doi = "10.9/x",
+                                           citation_doi_link = "https://doi.org/10.9/x"),
+                     dashboard = list(citations = list("Newer than that."))))
+  expect_equal(dashboard_citations(old), c(unlist(cfg$citations), "Older.", "Newer than that."))
+  expect_equal(challenge_citations(old)$doi[1:2], c("10.9/x", "10.1002/ecs2.70682"))
+  # The catalog gets the first citation's DOI, and every citation that has one is a publication.
+  expect_equal(vapply(publications(cfg, list(var_doi = character(), var_citation = character())),
+                      `[[`, "", "doi"), c("10.1/a", "10.1002/ecs2.70682"))
+  link <- stac_standard_links(cfg, "../c.json", "../c.json")
+  expect_equal(link[[which(vapply(link, `[[`, "", "rel") == "cite-as")]]$href, "https://doi.org/10.1/a")
+  # They reach meta.json, and must be strings (the top-level list, and the older dashboard one).
+  c2 <- dashboard_test_config()
+  c2$citations <- cfg$citations
+  meta <- dashboard_meta(c2, dashboard_test_variables(c2), skill_baselines(c2), list(), utc("2024-06-30"))
+  expect_equal(unlist(meta$challenge$citations), unlist(cfg$citations))
+  expect_equal(meta$challenge$citation, cfg$citations[[1]])
+  errors <- function(where, value) {
+    x <- test_config()
+    if (where == "top") x$citations <- value else x$dashboard$citations <- value
+    p <- config_problems(x)
+    p$key[p$severity == "error" & grepl("citations", p$key)]
+  }
+  expect_length(errors("top", list("A.", "B.")), 0)
+  expect_equal(errors("top", list(1)), "citations")
+  expect_equal(errors("dashboard", list(NA)), "dashboard$citations")
+})

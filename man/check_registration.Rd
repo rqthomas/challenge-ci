@@ -21,8 +21,21 @@ registry row to add, for \code{"registered"}).
 }
 \description{
 The checks behind the registration issue. The repository must be public and
-hold a valid \code{challenge-model.yaml} for this challenge, and none of its model
-ids may belong to a repository already in the registry. A model id that is
-already registered through the registration form is not taken over
-automatically: a maintainer has to confirm the repository is its owner's.
+hold a valid \code{challenge-model.yaml} for this challenge, and its model ids must
+be new:
+}
+\details{
+\itemize{
+\item an id is refused when it belongs to a repository already in the registry,
+or is one of the challenge's own baselines (\code{climatology}, ...);
+\item ids are compared without regard to case, \verb{_}, \code{.} and \code{-}, so \code{My_Model} and
+\code{my-model} are the same id for this purpose: a model id that only looks like
+another is refused as well, since the two would be confused on the dashboard
+and in the scores;
+\item an id that is already registered through the registration form, or that has
+forecasts published for the challenge (read from the dashboard's public
+\code{data/models.json} and \code{data/results/index.json}, so no key is needed), is not
+taken over automatically: a maintainer has to confirm the repository is its
+owner's.
+}
 }

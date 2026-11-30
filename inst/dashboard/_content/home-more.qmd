@@ -6,7 +6,7 @@
 `r settings$contact_email`
 
 ```{r results = "asis"}
-# catalog_config$citation_text first, then dashboard$citations: one entry each.
+# The challenge's `citations`: one entry each.
 citations <- dashboard_citations(cfg)
 if (length(citations) > 0) {
   cat("## ", if (length(citations) > 1) "Citations" else "Citation", "\n\n",

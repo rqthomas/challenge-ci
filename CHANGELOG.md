@@ -23,6 +23,30 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Stricter model id checks at registration.** The registration bot also refuses an id that is one
+  of the challenge's baselines, and one that only looks like another repository's (ids are compared
+  without regard to case, `_`, `.` and `-`), naming the other; an id that already has forecasts
+  published for the challenge (read from the dashboard's public `data/models.json` and
+  `data/results/index.json`, so no key is needed) goes to `needs-review` like one in the registration
+  form. When the registry is read, a repository cannot take a baseline's id either. Ids that were
+  already registered are unaffected.
+- `host_url` and `host_name`, the organisation hosting the challenge, are identity settings at the
+  top of the config; the catalog takes them from there. `catalog_config$host_url` and `host_name` are
+  still read when the top-level ones are not set, and the address check requests either.
+- **Baselines are named by the variable.** A variable's `group_vars` entry can list its
+  `baselines` as a mapping from `model_id` to settings (`method`, default the model_id; `schedule`,
+  default `daily`; and the method's own, such as `transform: log`), and the group's `baselines` list is
+  made from them: a model several variables list is made once for them, with the `transform`s by
+  variable. A group's own `baselines` list is still read and is never replaced, so existing configs
+  work unchanged. The config check reports an unknown method or schedule and variables that disagree
+  about a shared baseline.
+- **Citations are one list.** New top-level `citations`: one formatted reference per entry. The
+  dashboard shows them (home page and Data page), the catalog takes the first one's DOI as its
+  `sci:doi` and `cite-as` link and lists every citation with a DOI as a publication (before, only
+  the challenge's own), and the address check requests the addresses in them. `catalog_config$citation_text`,
+  `citation_doi`, `citation_doi_link` and `dashboard$citations` are still read, after `citations`, so existing
+  configs work unchanged; the DOI is found in the citation, so none of the three catalog keys is needed. New
+  `challenge_citations()`.
 - The `check` stage (the `check` workflow, on every push and pull request) also checks that the
   addresses in the config lead to a page: new `check_challenge_urls()`. A page that is not there
   (404/410), a host that does not exist, or a Google Sheet that does not exist or is not shared is an
@@ -60,7 +84,7 @@ optional and the defaults keep today's behaviour.
   `dashboard$earlier_forecast_days` (default: each variable's `max_horizon`); a variable with no
   forecast from that day has only its other forecasts. The forecast files have an `earlier` set
   (with `days`), which replaces `scored` when it is the same forecast.
-- New key `dashboard$citations`: a list of further references to cite, one string each. The home
+- (Superseded by the top-level `citations`.) New key `dashboard$citations`: a list of further references to cite, one string each. The home
   page's citation section and the Data page show them after `catalog_config$citation_text` (web
   addresses become links); `meta.json` has them as `challenge.citations` (`citation` is still
   the first). New `dashboard_citations()` and `citations_markdown()`. A challenge's own

@@ -363,7 +363,9 @@ claim_conflict_rows <- function(repo, conflicts, sha) {
 #'   (one row per repository outcome, in the format of the published results).
 #' @export
 load_registry <- function(cfg, repos = read_forecast_repos(cfg)) {
-  claimed <- character()
+  # The challenge's own baselines hold their ids: a repository cannot take one.
+  baselines <- baseline_model_ids(cfg)
+  claimed <- rlang::set_names(rep("the challenge's own baselines", length(baselines)), baselines)
   entries <- list()
   models <- list()
   registrations <- list()

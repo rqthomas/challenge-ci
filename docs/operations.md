@@ -523,7 +523,9 @@ altogether. Edits to the file reach the catalog at its next run.
 
 **A model id belongs to one repository.** If two registered repositories list the
 same `model_id`, the first one in the registry keeps it (for submissions and for
-metadata) and the other is told so in its published results. A bucket file is
+metadata) and the other is told so in its published results. The challenge's own
+baselines (`climatology`, ...) hold their ids too: a repository that lists one does
+not get it, and is told so. A bucket file is
 processed only when its model id (from the file name) is claimed by a repository
 with `location: bucket`, or is one of the challenge's own baselines; one claimed
 by a `location: repo` repository is skipped (its forecasts must come from the
@@ -552,13 +554,20 @@ form adds it) is opened or edited, and uses only the Actions token (it needs
 registers the repository when
 - it can be cloned anonymously, is on an allowed host, and has a valid
   `challenge-model.yaml` for this challenge, and
-- none of its model ids belong to a repository already in the registry.
+- none of its model ids belong to a repository already in the registry, or is a
+  baseline's. Ids are compared without regard to case, `_`, `.` and `-`, so
+  `My_Model` is refused when `my-model` is taken: two ids that look alike would be
+  confused on the dashboard and in the scores.
 
 Then it commits a row to the registry, replies on the issue and closes it. A
-model id that already has a registration through the form is not taken over
-automatically: the issue gets the `needs-review` label and stays open until a
-maintainer has checked that the repository belongs to the model's owner and
-added the row. Any other problem is explained on the issue (label
+model id that already has a registration through the form, or forecasts published
+for the challenge, is not taken over automatically: the issue gets the
+`needs-review` label and stays open until a maintainer has checked that the
+repository belongs to the model's owner and added the row. The published ids are
+read from the dashboard's public files (`data/models.json` and
+`data/results/index.json`, at `challenge_url`), so the workflow still needs no
+key; for a challenge whose dashboard is not up yet, or that does not publish its
+results, only the registry and the form are checked. Any other problem is explained on the issue (label
 `registration-failed`); the contributor edits the issue to try again. The registry
 must be a file in the challenge repository (not a URL) for this to work. The
 issue text is untrusted: it supplies only a repository address, matched against a

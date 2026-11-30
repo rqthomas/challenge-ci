@@ -188,3 +188,70 @@ test_that("a variable without a duration or max_horizon is an error that says wh
   p <- config_problems(cfg)
   expect_match(p$message[p$severity == "error"], "group_vars")
 })
+
+baseline_config <- function() {
+  cfg <- simple_config()
+  cfg$target_groups$Lakes$group_vars$temperature$baselines <- list(
+    climatology = list(), persistenceRW = list(method = "persistence_rw"))
+  cfg$target_groups$Lakes$group_vars$chla$baselines <- list(
+    climatology = list(), persistenceRW = list(method = "persistence_rw", transform = "log"))
+  cfg
+}
+
+test_that("a variable names its baselines in group_vars, and the group's list is made from them", {
+  group <- resolve_target_groups(baseline_config())$target_groups$Lakes
+  expect_equal(vapply(group$baselines, `[[`, "", "model_id"), c("climatology", "persistenceRW"))
+  expect_equal(group$baselines[[1]], list(model_id = "climatology", method = "climatology",
+                                          schedule = "daily"))
+  # The per-variable transform becomes the method's `transform` by variable; every variable lists
+  # the model, so it runs on all of them.
+  expect_equal(group$baselines[[2]], list(model_id = "persistenceRW", method = "persistence_rw",
+                                          schedule = "daily",
+                                          args = list(transform = list(chla = "log"))))
+  expect_equal(nrow(config_problems(baseline_config())), 0)
+  # A model only some variables list runs on those variables.
+  cfg <- baseline_config()
+  cfg$target_groups$Lakes$group_vars$temperature$baselines$climatology <- NULL
+  one <- resolve_target_groups(cfg)$target_groups$Lakes$baselines[[2]]
+  expect_equal(one$model_id, "climatology")
+  expect_equal(one$args$variables, "chla")
+  # Settings other than transform are the method's: the same for every variable, and given once.
+  cfg <- baseline_config()
+  for (v in c("temperature", "chla")) {
+    cfg$target_groups$Lakes$group_vars[[v]]$baselines$persistenceRW$n_members <- 50
+    cfg$target_groups$Lakes$group_vars[[v]]$baselines$persistenceRW$schedule <- "weekly"
+  }
+  both <- resolve_target_groups(cfg)$target_groups$Lakes$baselines[[2]]
+  expect_equal(both$schedule, "weekly")
+  expect_equal(both$args$n_members, 50)
+  # Nothing is made up for a group without any, and the group's own list is never replaced.
+  expect_null(resolve_target_groups(simple_config())$target_groups$Lakes$baselines)
+  own <- baseline_config()
+  own$target_groups$Lakes$baselines <- list(list(model_id = "x", method = "mean", schedule = "weekly"))
+  expect_equal(resolve_target_groups(own)$target_groups$Lakes$baselines[[1]]$model_id, "x")
+  expect_match(config_problems(own)$message[config_problems(own)$severity == "warning"], "not used")
+  # The group_vars list reaches the code that reads the group's baselines.
+  expect_equal(baseline_model_ids(resolve_target_groups(baseline_config())),
+               c("climatology", "persistenceRW"))
+})
+
+test_that("baselines in group_vars are checked", {
+  problems <- function(cfg) {
+    p <- config_problems(cfg)
+    p$message[p$severity == "error"]
+  }
+  cfg <- baseline_config()
+  cfg$target_groups$Lakes$group_vars$chla$baselines$persistenceRW$method <- "random_walk"
+  expect_match(problems(cfg), "differs|unknown method", all = FALSE)
+  cfg <- baseline_config()
+  cfg$target_groups$Lakes$group_vars$chla$baselines$mystery <- list()
+  expect_match(problems(cfg), "unknown method `mystery`")
+  cfg <- baseline_config()
+  for (v in c("temperature", "chla")) {
+    cfg$target_groups$Lakes$group_vars[[v]]$baselines$persistenceRW$schedule <- "hourly"
+  }
+  expect_match(paste(problems(cfg), collapse = " "), "daily or weekly")
+  cfg <- baseline_config()
+  cfg$target_groups$Lakes$group_vars$chla$baselines <- list("climatology")
+  expect_match(problems(cfg), "map each model_id")
+})

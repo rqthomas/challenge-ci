@@ -40,12 +40,14 @@ registry_cfg <- function() {
 
 stub_registration <- function(registry = tibble::tibble(repo = character(), location = character(),
                                                         registered = character()),
-                              taken = NULL, form = character(), env = parent.frame()) {
+                              taken = NULL, form = character(), published = character(),
+                              env = parent.frame()) {
   taken <- taken %||% tibble::tibble(model_id = character(), repo = character())
   testthat::local_mocked_bindings(
     read_forecast_repos = function(cfg) registry,
     read_repo_models = function(cfg, repos) taken,
     read_sheet_models = function(cfg, sheet = NULL) tibble::tibble(model_id = form),
+    public_model_ids = function(cfg) published,
     .env = env
   )
 }
@@ -206,4 +208,77 @@ test_that("a dry run commits and posts nothing", {
 
 test_that("registration needs the repository source to be on", {
   expect_error(run_registration(test_config(), issue_body, "1"), "submissions\\$repos\\$registry")
+})
+
+test_that("model ids are compared without regard to case or separators", {
+  expect_equal(model_id_key(c("My_Model", "my-model", "my.model", "mymodel", "other")),
+               c("mymodel", "mymodel", "mymodel", "mymodel", "other"))
+})
+
+model_yaml_for <- function(id) {
+  paste0("challenge: testcast\nmodels:\n  - model_id: ", id, "\n    long_name: M\n    description: D\n")
+}
+
+test_that("a baseline's id cannot be registered, in any spelling", {
+  cfg <- registry_cfg()
+  cfg$target_groups$Lakes$baselines <- list(list(model_id = "my_model", method = "climatology"))
+  for (yaml_id in c("my_model", "My-Model")) {
+    mock_git(yaml = model_yaml_for(yaml_id))
+    stub_registration()
+    res <- check_registration(cfg, "github.com/alice/forecasts")
+    expect_equal(res$status, "invalid", info = yaml_id)
+    expect_match(res$message, "reserved for the challenge's own baseline `my_model`")
+  }
+})
+
+test_that("an id that only looks like another repository's is refused, with the other's name", {
+  mock_git(yaml = model_yaml_for("My_Model"))
+  stub_registration(taken = tibble::tibble(model_id = "my-model", repo = "github.com/bob/other"))
+  res <- check_registration(registry_cfg(), "github.com/alice/forecasts")
+  expect_equal(res$status, "invalid")
+  expect_match(res$message, "`My_Model` is too like `my-model`, which belongs to `github.com/bob/other`")
+  # The same id keeps its own message.
+  mock_git(yaml = model_yaml_for("my-model"))
+  expect_match(check_registration(registry_cfg(), "github.com/alice/forecasts")$message,
+               "already belongs to `github.com/bob/other`")
+})
+
+test_that("an id with published forecasts, or a form registration in another spelling, needs review", {
+  mock_git(yaml = model_yaml_for("My_Model"))
+  stub_registration(published = c("my-model", "unrelated"))
+  res <- check_registration(registry_cfg(), "github.com/alice/forecasts")
+  expect_equal(res$status, "needs_review")
+  expect_match(res$message, "`My_Model` already has forecasts published for this challenge")
+  expect_match(res$message, "maintainer")
+  # Both reasons are said, once each.
+  stub_registration(form = "my_model", published = "my-model")
+  res <- check_registration(registry_cfg(), "github.com/alice/forecasts")
+  expect_match(res$message, "registration through the registration form")
+  expect_false(grepl("published for this challenge", res$message))
+  # A model nobody has is registered.
+  mock_git(yaml = model_yaml_for("brand-new"))
+  stub_registration(published = c("my-model"), form = "other")
+  expect_equal(check_registration(registry_cfg(), "github.com/alice/forecasts")$status, "registered")
+})
+
+test_that("the published ids come from the dashboard's public files, and none is not an error", {
+  files <- list(
+    "models.json" = list(models = list(list(model_id = "a"), list(model_id = "b"))),
+    "results/index.json" = list(results = list(m1 = list(models = list("b", "c")),
+                                               gh = list(models = list()))))
+  seen <- character()
+  httr2::local_mocked_responses(function(req) {
+    seen <<- c(seen, req$url)
+    name <- sub("^.*/data/", "", req$url)
+    if (is.null(files[[name]])) return(httr2::response(status_code = 404L))
+    httr2::response_json(body = files[[name]])
+  })
+  expect_equal(sort(public_model_ids(list(challenge_url = "https://example.org/challenge/"))),
+               c("a", "b", "c"))
+  expect_equal(seen, c("https://example.org/challenge/data/models.json",
+                       "https://example.org/challenge/data/results/index.json"))
+  # No dashboard address, or a site with neither file: nothing known.
+  expect_equal(public_model_ids(list()), character())
+  files <- list()
+  expect_equal(public_model_ids(list(challenge_url = "https://example.org/challenge")), character())
 })

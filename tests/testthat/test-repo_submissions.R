@@ -495,3 +495,16 @@ test_that("a repository model is kept when its id contains 'example'; a form mod
   expect_equal(models$long_name[models$model_id == "example_lake_model"], "Example lake model")
   expect_equal(models$description[models$model_id == "example_lake_model"], "A demo")
 })
+
+test_that("a repository cannot take a baseline's model id when the registry is read", {
+  mock_git(yaml = paste0("challenge: testcast\nmodels:\n  - model_id: climatology\n",
+                         "    long_name: C\n    description: D\n",
+                         "  - model_id: mine\n    long_name: M\n    description: D\n"))
+  cfg <- github_cfg()
+  cfg$target_groups$Lakes$baselines <- list(list(model_id = "climatology", method = "climatology"))
+  registry <- load_registry(cfg, repo_row("github.com/alice/forecasts"))
+  withr::defer(close_registry(registry))
+  expect_equal(registry$models$model_id, "mine")
+  conflict <- registry$registrations[registry$registrations$status == "registration_invalid", ]
+  expect_match(conflict$reason, "model_id climatology is already registered to the challenge's own baselines")
+})

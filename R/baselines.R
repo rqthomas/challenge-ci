@@ -1,5 +1,8 @@
 # Baseline (null) models: simple reference forecasts every submitted model is
-# compared against. Each target group lists its baselines in the config:
+# compared against. Each variable names its baselines in the config, in its
+# `group_vars` entry (a mapping from model_id to settings, see group_var_baselines()
+# in config.R), and the group's `baselines` list, which this file reads, is made
+# from them. A group may instead list its baselines itself:
 #
 #   target_groups:
 #     Aquatics:
