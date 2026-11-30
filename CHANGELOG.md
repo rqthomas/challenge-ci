@@ -23,6 +23,17 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- New key `submissions$repos$pub_datetime` (`processed`, the default, or `commit`): the
+  `pub_datetime` of a forecast read from a git repository is the time it is processed, as for the
+  bucket, or, with `commit`, the time of the commit that made its current content (the processing
+  time if that cannot be found or is in the future, which the file's row in the results says).
+  `commit` is an option because a committer can set a commit's date. Bundling now tells forecasts
+  that share a reference and publication time apart by variable and duration.
+- The submissions stage runs every four hours (`23 */4 * * *`, was every two hours at
+  minute 0) even when `pipeline.yaml` is used, so a forecast's `pub_datetime` is close to when
+  it was made. `inst/workflows/submissions.yaml` now uses the pipeline's concurrency group
+  (`pipeline`), so the two never overlap. A challenge that has the pipeline keeps the schedule
+  in its `submissions.yaml`; the other stage triggers have none.
 - Submissions can also be read from contributors' public git repositories (any
   host: GitHub, GitLab, Bitbucket, Codeberg, Hugging Face, or others on
   `submissions$repos$allowed_hosts`), alongside the submissions bucket:

@@ -319,7 +319,10 @@ bucket_is_strict <- function(cfg, today = Sys.Date()) {
 #' @param path Local path of the downloaded file.
 #' @inheritParams config_get
 #' @param out_dir Local folder for the output.
-#' @param pub_datetime Publication time stamped on the forecast.
+#' @param pub_datetime Publication time stamped on the forecast: the time of
+#'   processing, except for a file from a git repository when
+#'   `submissions$repos$pub_datetime` is `commit`, which gets the time it was
+#'   committed (`run_submissions()` passes it as `context$pub_datetime`).
 #' @param context A list, see above.
 #' @return A list with `status` and `reason`, and `warnings` (the validation
 #'   warnings, joined), `model_id`, `rows_kept`, `rows_dropped` and `units` (the
@@ -438,7 +441,9 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
 # file out of the record and retry it. The file's units are remembered only once
 # its output is uploaded.
 store_submission <- function(cfg, local, key, out_dir, time_stamp, context = list()) {
-  outcome <- process_submission(local, cfg, out_dir, context = context)
+  outcome <- process_submission(local, cfg, out_dir,
+                                pub_datetime = context$pub_datetime %||% Sys.time(),
+                                context = context)
   if (outcome$status == "processed") {
     upload_dir(file.path(out_dir, "parquet"),
                bucket_uri(cfg, "forecasts_bucket", "parquet", scheme = "remote"))
@@ -741,6 +746,7 @@ process_repo_submissions <- function(cfg, state) {
   listing <- list_repo_submissions(cfg, manifest_tokens(state$record), registry)
   todo <- listing$files
   max_bytes <- config_get(cfg, "submissions", "repos", "max_file_mb") * 1e6
+  use_commit_time <- identical(cfg$submissions$repos$pub_datetime, "commit")
 
   log_step("Repositories: {length(registry$entries)} to read, {nrow(todo)} new file{?s}.")
   rows <- list()
@@ -748,15 +754,30 @@ process_repo_submissions <- function(cfg, state) {
     repo <- todo$repo[i]
     handle <- registry$entries[[repo]]$handle
     sha <- todo$sha[i]
+    # By default a forecast is published when this stage processes it, as for the bucket.
+    # `submissions$repos$pub_datetime: commit` uses the time of its commit instead; a
+    # submitter can set a commit's date, so that is an option, not the default.
+    committed <- as.POSIXct(NA, tz = "UTC")
+    note <- NA_character_
+    if (use_commit_time) {
+      committed <- git_commit_time(handle, todo$path[i], sha)
+      if (is.na(committed)) {
+        note <- "commit time not found, processing time used as pub_datetime"
+      } else if (committed > Sys.time()) {
+        committed <- Sys.time()                  # a commit dated in the future
+        note <- "commit time is in the future, processing time used as pub_datetime"
+      }
+    }
     context <- list(route = "repo", name = todo$path[i], legacy = FALSE,
-                    allowed = todo$allowed[[i]], max_bytes = max_bytes)
+                    allowed = todo$allowed[[i]], max_bytes = max_bytes,
+                    pub_datetime = if (is.na(committed)) NULL else committed)
     fallback <- paste0("repo_", gsub("[^A-Za-z0-9_.-]", "_", repo))
     rows[[length(rows) + 1]] <- handle_submission(
       cfg, state, todo$key[i], source = repo, sha = sha, model_id = todo$model_id[i],
       fetch = function(local) git_blob(handle, sha, local, max_bytes = max_bytes),
       context = context,
       results_name = if (is.na(todo$model_id[i])) fallback else todo$model_id[i],
-      file = todo$path[i]
+      file = todo$path[i], note = note
     )
   }
   flush_state(cfg, state)

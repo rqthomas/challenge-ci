@@ -49,6 +49,18 @@ test_that("rows already in the bundle are not appended again", {
   expect_equal(out$prediction, 1)
 })
 
+test_that("files of one model that share a commit time are not mistaken for each other", {
+  dir <- withr::local_tempdir()
+  # A repository's files get the commit time: two variables, one reference and one time.
+  old <- write_rows(dir, "old.parquet", variable = "temperature", duration = "P1D")
+  new <- c(
+    write_rows(dir, "again.parquet", prediction = 99, variable = "temperature", duration = "P1D"),
+    write_rows(dir, "other.parquet", prediction = 2, variable = "chlorophyll", duration = "P1D")
+  )
+  out <- read_all(merge_bundle(new, old, file.path(dir, "bundle.parquet")))
+  expect_setequal(out$prediction, c(1, 2))      # the repeat is skipped, the other variable kept
+})
+
 test_that("incomplete forecast rows are dropped, but not for summaries", {
   dir <- withr::local_tempdir()
   new <- write_rows(dir, "new.parquet", note = 1)

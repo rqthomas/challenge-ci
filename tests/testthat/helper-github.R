@@ -32,6 +32,7 @@ mock_git <- function(env = parent.frame(),
     },
     git_tree = function(handle) tree_fixture(),
     git_text = function(handle, sha, max_bytes = 1e6) yaml,
+    git_commit_time = function(handle, path, sha) as.POSIXct(NA, tz = "UTC"),
     .env = env
   )
 }

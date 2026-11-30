@@ -19,7 +19,9 @@ process_submission(
 
 \item{out_dir}{Local folder for the output.}
 
-\item{pub_datetime}{Publication time stamped on the forecast.}
+\item{pub_datetime}{Publication time stamped on the forecast: the time of
+processing, except for a file from a git repository, which gets the time
+it was committed (\code{run_submissions()} passes it as \code{context$pub_datetime}).}
 
 \item{context}{A list, see above.}
 }

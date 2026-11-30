@@ -184,7 +184,7 @@ if (isTRUE(settle == 0)) {
 ### Processing
 
 After submission, our servers will process each new file by converting it to a [parquet format](`r links$forecasts`) on our public s3 storage.
-A `pub_datetime` column will be added that denotes when a forecast was submitted.
+A `pub_datetime` column will be added that denotes when a forecast was submitted: the time it was processed. (A challenge can choose to use a git repository forecast's commit time instead.)
 [Summaries](`r links$summaries`) are generated of the forecasts provide descriptive statistics of the forecast.
 
 ### Evaluation

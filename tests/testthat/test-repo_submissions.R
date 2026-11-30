@@ -232,6 +232,108 @@ test_that("repository submissions are processed, recorded and reported", {
   expect_equal(nrow(again$files), 0)
 })
 
+test_that("submissions$repos$pub_datetime is processed by default, or commit", {
+  expect_equal(config_defaults()$submissions$repos$pub_datetime, "processed")
+  cfg <- test_config()
+  errors <- function(x) {
+    cfg$submissions$repos$pub_datetime <- x
+    p <- config_problems(cfg)
+    p$message[p$severity == "error" & p$key == "submissions$repos$pub_datetime"]
+  }
+  for (ok in list(NULL, "processed", "commit")) expect_length(errors(ok), 0)
+  for (bad in list("committed", "", 1, NA, c("processed", "commit"))) {
+    expect_match(errors(bad), "processed.*commit", info = deparse(bad))
+  }
+})
+
+test_that("a repository file is published when processed, unless the challenge asks for its commit time", {
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  mock_git()
+  committed <- as.POSIXct("2026-01-02 03:04:05", tz = "UTC")
+  stamps <- list()
+  testthat::local_mocked_bindings(
+    git_commit_time = function(handle, path, sha) {
+      switch(path,
+             "forecasts/2026-01-01.csv.gz" = committed,
+             "forecasts/2026-01-02.csv.gz" = Sys.time() + 86400,       # dated in the future
+             as.POSIXct(NA, tz = "UTC"))                               # not found
+    },
+    git_blob = function(handle, sha, dest, timeout = 300, max_bytes = Inf) {
+      writeLines("a,b", dest)
+      invisible(dest)
+    },
+    process_submission = function(path, cfg, out_dir, pub_datetime = Sys.time(), context = list()) {
+      stamps[[context$name]] <<- pub_datetime
+      list(status = "skipped", reason = "stand-in")
+    },
+    read_published_results = function(remote) {
+      tibble::as_tibble(rlang::set_names(rep(list(character()), length(published_columns)),
+                                         published_columns))
+    }
+  )
+  cfg <- github_cfg()
+  registry <- load_registry(cfg, repo_row("github.com/alice/forecasts"))
+  withr::defer(close_registry(registry))
+
+  # By default the history is not even read: every file is stamped when processed.
+  asked <- 0L
+  testthat::local_mocked_bindings(
+    git_commit_time = function(handle, path, sha) {
+      asked <<- asked + 1L
+      as.POSIXct("2026-01-02 03:04:05", tz = "UTC")
+    }
+  )
+  before <- Sys.time()
+  suppressMessages(process_repo_submissions(cfg, new_state(registry)))
+  expect_equal(asked, 0L)
+  for (name in names(stamps)) {
+    expect_gte(stamps[[name]], before)
+    expect_lte(stamps[[name]], Sys.time())
+  }
+  expect_length(stamps, 3)
+
+  # With `commit`, the commit time is used.
+  stamps <- list()
+  testthat::local_mocked_bindings(
+    git_commit_time = function(handle, path, sha) {
+      switch(path,
+             "forecasts/2026-01-01.csv.gz" = committed,
+             "forecasts/2026-01-02.csv.gz" = Sys.time() + 86400,       # dated in the future
+             as.POSIXct(NA, tz = "UTC"))                               # not found
+    }
+  )
+  cfg$submissions$repos$pub_datetime <- "commit"
+  registry <- load_registry(cfg, repo_row("github.com/alice/forecasts"))
+  withr::defer(close_registry(registry))
+  before <- Sys.time()
+  res <- suppressMessages(process_repo_submissions(cfg, new_state(registry)))
+
+  expect_equal(stamps[["forecasts/2026-01-01.csv.gz"]], committed)
+  # A date in the future, or none found, is replaced by the processing time, and the file's
+  # row in the results says so.
+  expect_gte(stamps[["forecasts/2026-01-02.csv.gz"]], before)
+  expect_lte(stamps[["forecasts/2026-01-02.csv.gz"]], Sys.time())
+  expect_gte(stamps[["forecasts/anything.csv"]], before)
+  note <- function(file) res$warnings[res$file == file]
+  expect_false(grepl("pub_datetime", note("forecasts/2026-01-01.csv.gz")))
+  expect_match(note("forecasts/2026-01-02.csv.gz"), "in the future")
+  expect_match(note("forecasts/anything.csv"), "commit time not found")
+
+  # The bucket route stamps the processing time: nothing sets context$pub_datetime.
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    process_submission = function(path, cfg, out_dir, pub_datetime = Sys.time(), context = list()) {
+      seen <<- pub_datetime
+      list(status = "skipped", reason = "stand-in")
+    }
+  )
+  local <- withr::local_tempfile()
+  writeLines("a,b", local)
+  before <- Sys.time()
+  store_submission(cfg, local, "forecasts/x.csv", withr::local_tempdir(), "20260101000000")
+  expect_gte(seen, before)
+})
+
 two_repos <- function() {
   dplyr::bind_rows(repo_row("github.com/alice/first"), repo_row("gitlab.com/bob/second"))
 }

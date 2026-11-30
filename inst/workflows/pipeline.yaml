@@ -1,8 +1,11 @@
 # One daily pipeline that runs the engine's stages in order. Copy into .github/workflows/
 # of a challenge repository; set the engine version after @.
 #
-# Use this INSTEAD of the separate schedules of targets, baselines, submissions, bundling,
-# scoring, dashboard and catalog (remove their `schedule:` lines; they stay for manual runs).
+# Use this INSTEAD of the separate schedules of targets, baselines, bundling, scoring,
+# dashboard and catalog (remove their `schedule:` lines; they stay for manual runs). Keep the
+# schedule of submissions.yaml (every four hours): it only reads new forecasts, so it can run
+# often without upsetting the order, and it stamps each forecast with a pub_datetime close to
+# its upload. This pipeline's own submissions stage then usually has nothing new to read.
 #
 # Why: on GitHub's free runners a scheduled run starts hours late (4 to 12 hours in practice)
 # and some are dropped, each workflow by a different amount, so independent schedules do not

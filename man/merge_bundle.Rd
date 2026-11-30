@@ -31,8 +31,9 @@ merge_bundle(
 Reads the new files and, when there is one, the existing bundle, and writes
 the combined rows to \code{out_file}. The old bundle's rows are kept as they are.
 New rows are skipped when the bundle already holds their
-\code{reference_datetime} and \code{pub_datetime}, i.e. that submission was bundled by
-an earlier run that failed before archiving it. Rows are appended with
+\code{reference_datetime}, \code{pub_datetime}, \code{variable} and \code{duration} (those of
+them the bundle has), i.e. that submission was bundled by an earlier run that
+failed before archiving it. Rows are appended with
 \code{union_all()}, not \code{union()}, because de-duplicating a whole bundle runs out
 of memory on the largest ones.
 }

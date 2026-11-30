@@ -97,7 +97,7 @@ config_defaults <- function() {
       results_max_rows = 200,
       bucket = list(delete_processed = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
-                   issue_registration = FALSE,
+                   issue_registration = FALSE, pub_datetime = "processed",
                    allowed_hosts = c("github.com", "gitlab.com", "bitbucket.org",
                                      "codeberg.org", "huggingface.co"))
     ),
@@ -281,6 +281,10 @@ config_problems <- function(cfg) {
   if (!is.null(cfg$submissions$bucket$delete_processed) &&
         !rlang::is_bool(cfg$submissions$bucket$delete_processed)) {
     add("error", "submissions$bucket$delete_processed", "must be true or false")
+  }
+  pub <- cfg$submissions$repos$pub_datetime
+  if (!is.null(pub) && !(rlang::is_string(pub) && pub %in% c("processed", "commit"))) {
+    add("error", "submissions$repos$pub_datetime", "must be \"processed\" or \"commit\"")
   }
   hosts <- cfg$submissions$repos$allowed_hosts
   bad_hosts <- !is.character(hosts) || length(hosts) == 0 || anyNA(hosts) ||

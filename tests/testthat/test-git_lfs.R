@@ -150,3 +150,56 @@ test_that("Hugging Face repositories are allowed and addressed like any other ho
   expect_equal(repo_clone_url(cfg, "huggingface.co/datasets/owner/forecasts"),
                "https://huggingface.co/datasets/owner/forecasts.git")
 })
+
+test_that("git_commit_time() gives the commit time of the file's content", {
+  skip_if(!nzchar(Sys.which("git")), "git is not installed")
+  src <- withr::local_tempdir()
+  commit <- function(message, when) {
+    withr::with_envvar(c(GIT_AUTHOR_DATE = when, GIT_COMMITTER_DATE = when), {
+      system2("git", c("-C", src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                       "-m", message), stdout = FALSE, stderr = FALSE)
+    })
+  }
+  git <- function(...) system2("git", c("-C", src, ...), stdout = FALSE, stderr = FALSE)
+  git("init", "-q", "-b", "main")
+  git("config", "uploadpack.allowFilter", "true")
+  git("config", "uploadpack.allowAnySHA1InWant", "true")
+  dir.create(file.path(src, "forecasts"))
+  writeLines("a,b", file.path(src, "forecasts", "one.csv"))
+  git("add", ".")
+  commit("one", "2026-01-01T10:00:00+00:00")
+  writeLines("c,d", file.path(src, "forecasts", "two.csv"))
+  git("add", ".")
+  commit("two", "2026-01-03T12:30:00+00:00")
+  writeLines(c("a,b", "1,2"), file.path(src, "forecasts", "one.csv"))   # edited later
+  git("add", ".")
+  commit("edit", "2026-01-05T08:00:00+02:00")
+
+  withr::local_options(challengeci.git_protocols = c("https", "file"))
+  handle <- git_open(paste0("file://", src))
+  withr::defer(git_close(handle))
+  tree <- git_tree(handle)
+  sha <- function(path) tree$sha[tree$path == path]
+  at <- function(x) as.POSIXct(x, tz = "UTC")
+
+  # The clone is shallow: the history is fetched when a time is asked for.
+  expect_equal(git_commit_time(handle, "forecasts/two.csv", sha("forecasts/two.csv")),
+               at("2026-01-03 12:30:00"))
+  # A file edited since is dated by the commit that made the content it has now.
+  expect_equal(git_commit_time(handle, "forecasts/one.csv", sha("forecasts/one.csv")),
+               at("2026-01-05 06:00:00"))
+  # Content the repository never had, or a path it does not have: not found.
+  expect_true(is.na(git_commit_time(handle, "forecasts/one.csv", sha("forecasts/two.csv"))))
+  expect_true(is.na(git_commit_time(handle, "forecasts/none.csv", sha("forecasts/two.csv"))))
+  # No clone (as in the tests that mock git): not found, not an error.
+  expect_true(is.na(git_commit_time(list(dir = NULL), "x", "y")))
+})
+
+test_that("a history that cannot be fetched gives no times, not the tip's time for every file", {
+  skip_if(!nzchar(Sys.which("git")), "git is not installed")
+  handle <- list(dir = withr::local_tempdir(), url = "file:///nowhere",
+                 cache = new.env(parent = emptyenv()))
+  testthat::local_mocked_bindings(git_deepen = function(handle, timeout = 300) FALSE)
+  expect_warning(out <- git_commit_time(handle, "a", "b"), "history")
+  expect_true(is.na(out))
+})

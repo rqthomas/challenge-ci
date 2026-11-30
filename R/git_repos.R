@@ -3,8 +3,11 @@
 # A repository is read with an anonymous, shallow, blob-less clone: the clone
 # holds the latest commit and its file list (every path with its git blob SHA)
 # but none of the files. A file is then fetched on its own, by SHA, when the
-# submissions stage decides it is new. Tested on GitHub, GitLab.com, Bitbucket
-# Cloud and Codeberg (Forgejo); any server that supports partial clones works.
+# submissions stage decides it is new. The history (commits and folder
+# listings, still no files) is fetched only for a repository with a new file,
+# to read when each file was committed (see git_commit_time()), when the challenge asks
+# for that. Tested on GitHub, GitLab.com, Bitbucket Cloud and Codeberg (Forgejo); any
+# server that supports partial clones works.
 #
 # Why not each host's API: one code path for every host, no rate limits, and
 # no credential is ever needed or sent. Two limits follow from reading with
@@ -130,7 +133,8 @@ git_open <- function(url, timeout = 120) {
     if (git_status(res) != 0L || length(res) == 0) NA_character_ else res[1]
   }
   list(dir = dir, branch = one(c("rev-parse", "--abbrev-ref", "HEAD")),
-       commit = one(c("rev-parse", "HEAD")), url = url)
+       commit = one(c("rev-parse", "HEAD")), url = url,
+       cache = new.env(parent = emptyenv()))
 }
 
 git_close <- function(handle) {
@@ -153,6 +157,62 @@ git_tree <- function(handle) {
     size = rep(NA_real_, length(m))
   ) |>
     dplyr::filter(.data$type == "blob", !startsWith(.data$path, "\""))
+}
+
+# When each file was committed ------------------------------------------------------
+
+# The clone holds only the latest commit. The history (commits and folder
+# listings, still no files) is fetched on the first request, and only for a
+# repository that has a new file to date.
+git_deepen <- function(handle, timeout = 300) {
+  shallow <- git_run(c("rev-parse", "--is-shallow-repository"), dir = handle$dir)
+  if (git_status(shallow) == 0L && !identical(trimws(shallow[1]), "true")) return(TRUE)
+  out <- git_run(c("fetch", "--quiet", "--unshallow", "--filter=blob:none", "--no-tags",
+                   "origin"), dir = handle$dir, timeout = timeout)
+  git_status(out) == 0L
+}
+
+# The commit time of every (path, blob) added or changed in the history: the
+# time of the oldest commit that has the path with exactly that content, as a
+# tibble `path`, `sha`, `time` (UTC). NULL when the history cannot be read. In
+# a shallow clone git reports every file as added by the one commit it has, so
+# a history that could not be fetched in full is not used.
+git_history_times <- function(handle, timeout = 300) {
+  if (!git_deepen(handle, timeout)) return(NULL)
+  out <- git_run(c("log", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AM",
+                   "--format=COMMIT:%ct"), dir = handle$dir, timeout = timeout)
+  if (git_status(out) != 0L) return(NULL)
+  commit <- cumsum(grepl("^COMMIT:[0-9]+$", out))
+  stamp <- suppressWarnings(as.numeric(sub("^COMMIT:", "", out)))
+  m <- regmatches(out, regexec("^:[0-7]+ [0-7]+ [0-9a-f]+ ([0-9a-f]{40,64}) [AM]\t(.*)$", out))
+  hit <- lengths(m) == 3
+  if (!any(hit)) return(tibble::tibble(path = character(), sha = character(),
+                                       time = as.POSIXct(character(), tz = "UTC")))
+  tibble::tibble(
+    path = vapply(m[hit], `[`, character(1), 3),
+    sha = vapply(m[hit], `[`, character(1), 2),
+    seconds = stamp[!is.na(stamp)][commit[hit]]
+  ) |>
+    dplyr::summarise(seconds = min(.data$seconds), .by = c("path", "sha")) |>
+    dplyr::mutate(time = as.POSIXct(.data$seconds, origin = "1970-01-01", tz = "UTC"),
+                  seconds = NULL)
+}
+
+# The time a file was committed (its content: the oldest commit that has this
+# path with this blob), or NA when it cannot be found. The history is read once
+# per repository.
+git_commit_time <- function(handle, path, sha) {
+  na <- as.POSIXct(NA, tz = "UTC")
+  if (is.null(handle$dir) || is.null(handle$cache)) return(na)
+  if (is.null(handle$cache$times)) {
+    times <- git_history_times(handle)
+    if (is.null(times)) cli::cli_warn("Could not read the history of {handle$url}.")
+    handle$cache$times <- times %||% FALSE
+  }
+  times <- handle$cache$times
+  if (isFALSE(times)) return(na)
+  found <- times$time[times$path == path & times$sha == sha]
+  if (length(found) == 0) na else found[1]
 }
 
 # Fetch one file by its blob SHA (a blob never changes, so this is exactly the

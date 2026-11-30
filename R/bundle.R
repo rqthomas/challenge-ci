@@ -43,8 +43,9 @@ files_by_model <- function(files) {
 #' Reads the new files and, when there is one, the existing bundle, and writes
 #' the combined rows to `out_file`. The old bundle's rows are kept as they are.
 #' New rows are skipped when the bundle already holds their
-#' `reference_datetime` and `pub_datetime`, i.e. that submission was bundled by
-#' an earlier run that failed before archiving it. Rows are appended with
+#' `reference_datetime`, `pub_datetime`, `variable` and `duration` (those of
+#' them the bundle has), i.e. that submission was bundled by an earlier run that
+#' failed before archiving it. Rows are appended with
 #' `union_all()`, not `union()`, because de-duplicating a whole bundle runs out
 #' of memory on the largest ones.
 #'
@@ -77,11 +78,14 @@ merge_bundle <- function(new, old, out_file, drop_incomplete = TRUE,
 
   if (!is.null(old)) {
     old_rows <- duckdbfs::open_dataset(old, conn = conn, recursive = FALSE)
-    already_bundled <- old_rows |>
-      dplyr::distinct(.data$reference_datetime, .data$pub_datetime)
+    # A forecast from a git repository is stamped with its commit time, so several files
+    # (variables) of one model can share the reference and publication time; the variable
+    # and duration tell them apart (when the bundle has those columns).
+    by <- intersect(c("reference_datetime", "pub_datetime", "variable", "duration"),
+                    intersect(colnames(old_rows), colnames(combined)))
+    already_bundled <- dplyr::distinct(old_rows, dplyr::across(dplyr::all_of(by)))
     combined <- combined |>
-      dplyr::anti_join(already_bundled, by = c("reference_datetime", "pub_datetime"),
-                       na_matches = "na")
+      dplyr::anti_join(already_bundled, by = by, na_matches = "na")
     combined <- dplyr::union_all(old_rows, combined)
   }
 

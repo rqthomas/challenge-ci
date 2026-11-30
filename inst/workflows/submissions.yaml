@@ -1,10 +1,17 @@
 # Trigger for the engine's process-submissions workflow. Copy into .github/workflows/ of a
-# challenge repository; set the schedule, and the engine version after @.
+# challenge repository; set the engine version after @.
+#
+# Runs every four hours, also when pipeline.yaml is used. A forecast's pub_datetime is the time
+# this stage processes it (or, with `submissions$repos$pub_datetime: commit`, the time of its
+# commit for a file in a git repository), so the more often it runs, the closer that is to the
+# upload. GitHub starts scheduled runs late and drops some (see the pipeline), so the gap between
+# runs is four hours on average, not exactly. The minute (23) is not 0 because GitHub says the
+# start of every hour is a high-load time.
 name: process-submissions
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '23 */4 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -12,8 +19,10 @@ on:
         type: boolean
         default: false
 
+# The pipeline's group: this stage and the pipeline's own submissions stage both update the same
+# record of processed files, so they must not run at the same time.
 concurrency:
-  group: submissions
+  group: pipeline
   cancel-in-progress: false
 
 jobs:

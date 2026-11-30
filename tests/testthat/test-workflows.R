@@ -87,3 +87,17 @@ test_that("the pipeline passes only inputs its stages declare, and its cron avoi
   expect_equal(wf$permissions$contents, "write")
   expect_false(wf$concurrency$`cancel-in-progress`)
 })
+
+test_that("submissions run every four hours, in the pipeline's concurrency group", {
+  dir <- workflows_dir("inst", "workflows")
+  sub <- read_workflow(file.path(dir, "submissions.yaml"))
+  pipe <- read_workflow(file.path(dir, "pipeline.yaml"))
+  cron <- triggers(sub)$schedule[[1]]$cron
+  expect_length(cron, 1)
+  fields <- strsplit(cron, " ", fixed = TRUE)[[1]]
+  expect_match(fields[1], "^[1-9][0-9]?$")      # a minute, and not 0: the hour is a busy time
+  expect_equal(fields[2], "*/4")
+  # They update the same record of processed files, so they must not overlap.
+  expect_equal(sub$concurrency$group, pipe$concurrency$group)
+  expect_false(sub$concurrency$`cancel-in-progress`)
+})

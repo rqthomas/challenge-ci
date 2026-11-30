@@ -28,7 +28,7 @@ challenge sets its own. "Large" means the self-hosted runner named by
 
 | Trigger (reusable workflow) | Schedule | Runner | Runs | Healthcheck |
 |---|---|---|---|---|
-| `submissions.yaml` (`_submissions.yaml`) | every 2 h | GitHub | `run_stage() submissions` | `submissions` |
+| `submissions.yaml` (`_submissions.yaml`) | every 4 h (minute 23) | GitHub | `run_stage() submissions` | `submissions` |
 | `update-engine.yaml` (`_update-engine.yaml`) | by hand (optional weekly) | GitHub | opens a pull request moving the workflows to a new engine release | |
 | `register.yaml` (`_register.yaml`) | when a registration issue is opened or edited | GitHub | `run_stage() register` | |
 | `bundling.yaml` (`_bundling.yaml`) | every 6 h | GitHub | `run_stage() bundle forecasts`, `... summaries` | `bundling` |
@@ -39,7 +39,7 @@ challenge sets its own. "Large" means the self-hosted runner named by
 | `drivers_stage3.yaml` (`_drivers_stage3.yaml`) | 23:00 | large | `run_stage() drivers-stage3 [rebuild]` | `drivers-stage3` |
 | `catalog.yaml` (`_catalog.yaml`) | 23:00 | GitHub | `run_stage() catalog`, then commits to `catalog_config$catalog_repo` (on `catalog_config$catalog_branch`) | `catalog` |
 | `dashboard.yaml` (`_dashboard.yaml`) | 08:00 | GitHub | `run_stage() dashboard`, publishes to the challenge's `gh-pages` | `dashboard` |
-| `pipeline.yaml` (the stages above, chained) | 03:17 daily | as each stage | targets, baselines (weekly ones on Sunday), submissions, bundling, scoring, then dashboard and catalog, in that order | each stage's own |
+| `pipeline.yaml` (the stages above, chained) | 03:17 daily | as each stage | targets, baselines (weekly ones on Sunday), submissions, bundling, scoring, then dashboard and catalog, in that order (submissions also runs on its own, above) | each stage's own |
 | `docker.yaml` (`_docker.yaml`) | Sunday 00:00 | GitHub | builds `challenge/Dockerfile` as `ci$docker_image` | `docker` |
 | `check.yaml` (`_check.yaml`) | pull requests and pushes | GitHub | `run_stage() check` | — |
 
@@ -80,8 +80,40 @@ However late the run starts, the dashboard is built from forecasts that were rea
 and bundled earlier in the same run. A stage that fails does not stop the ones
 after it, which work with what exists; the run is marked failed. Use it instead
 of the separate schedules: remove the `schedule:` from the stage triggers (they
-stay for manual runs and dry runs). A challenge with its own runners that keep
-time (the NEON challenge) can keep the separate schedules.
+stay for manual runs and dry runs), except `submissions.yaml`, which keeps its
+own (below). A challenge with its own runners that keep time (the NEON
+challenge) can keep the separate schedules.
+
+**Submissions run every four hours as well.** A forecast's `pub_datetime` is the
+time it was published. That is the time the stage processes the file, so the
+stage runs on its own schedule (`23 */4 * * *`) as well as in the pipeline: a
+file is stamped within about four hours of its upload or commit, instead of up
+to a day. For a file in a git repository the challenge can choose the time of
+its commit instead (`submissions$repos$pub_datetime: commit`, see below).
+This does not disturb the order above, because reading forecasts only adds files;
+bundling and the dashboard still wait for the pipeline's own submissions stage,
+which usually finds nothing new. Both use the concurrency group `pipeline`, so
+they never run at once (they update the same record of processed files). Two
+limits: the gap is four hours on average, not exactly, because GitHub starts
+scheduled runs late and drops some, so the stamp can be later than that. The
+stage's healthcheck
+is pinged every run, so set its period on the monitoring side to about six hours
+(it was every 2 h).
+
+**Commit time of a repository file (optional).** With
+`submissions$repos$pub_datetime: commit` a repository file's `pub_datetime` is
+the time it was committed, however late the stage reads it. It is off by default
+because the committer sets that date: a commit can be dated any time, so it is
+not proof of when a forecast was made (the processing time is the engine's own
+clock). When it is on, the engine fetches a repository's history (commits and
+folder listings, still no files) only when the repository has a new file, and
+takes the committer date of the oldest commit in which the file's path has the
+content it has now (a file edited before it was first read is dated by the
+edit). If the history cannot be fetched, the commit is not found, or its date is
+in the future, the processing time is used instead and the file's row in the
+published results says so (`warnings`: "commit time not found ..."). Two files of
+one model committed together then share a `pub_datetime`; bundling tells them
+apart by variable and duration.
 
 **The deadline for submitters is a date, not a time.** A forecast for reference
 date D is shown as the latest at the first dashboard update on day
@@ -286,7 +318,7 @@ archive-parquet/<model path>/...   bundled, kept as the raw record
 - **A run fails:** usually nothing to do. A model that fails keeps its files
   in `parquet/`, the others still finish, and the next run retries it. If a
   run uploaded a bundle but failed before archiving the files, the next run
-  recognises the rows (same `reference_datetime` and `pub_datetime`) and does
+  recognises the rows (same `reference_datetime`, `pub_datetime`, `variable` and `duration`) and does
   not add them twice. The log names each model that failed and why.
 - **A bundle is damaged:** rebuild it from the archive. Copy the bundle aside,
   move the model's files from `archive-parquet/<model path>/` back to

@@ -307,7 +307,8 @@ describe_dropped <- function(dropped) {
 #' @inheritParams config_get
 #' @param file_info One row of [parse_submission_filename()] for the file; only
 #'   used with `legacy`.
-#' @param pub_datetime When the forecast was published (processed).
+#' @param pub_datetime When the forecast was published: processed, or for a git
+#'   repository's file optionally committed.
 #' @param legacy Fill in missing columns from the file name and config.
 #' @return The standardised forecast as a tibble.
 #' @export

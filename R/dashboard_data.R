@@ -364,7 +364,8 @@ dataset_columns <- list(
     c("family", "text", "ensemble, sample, or a distribution such as normal"),
     c("parameter", "text", "Ensemble member number, or the distribution's parameter (mu, sigma)"),
     c("prediction", "number", "The forecast value"),
-    c("pub_datetime", "datetime", "When the file was processed")
+    c("pub_datetime", "datetime",
+      "When the forecast was published: processed (or, if the challenge chooses, committed)")
   ),
   summaries = list(
     c("model_id", "text", "The model that made the forecast"),
