@@ -189,3 +189,29 @@ test_that("a kind with nothing bundled yet is built without reading its dataset"
   collection <- read_json(out, "scores", "collection.json")
   expect_equal(length(collection[["table:columns"]]), 0)
 })
+
+test_that("the catalog links to the challenge's own site unless the config says otherwise", {
+  cfg <- list(challenge_url = "https://example.org/challenge/", challenge_long_name = "Example",
+              catalog_config = list())
+  links <- stac_standard_links(cfg, "../catalog.json", "../catalog.json")
+  rel <- function(r) links[[which(vapply(links, `[[`, "", "rel") == r)]]
+  expect_equal(rel("about")$href, "https://example.org/challenge/")
+  expect_equal(rel("about")$title, "Example")
+  expect_equal(rel("describedby")$href, "https://example.org/challenge/")
+  cfg$catalog_config <- list(about_string = "https://example.org/about", about_title = "About",
+                             documentation_url = "https://example.org/docs", catalog_title = "Docs")
+  links <- stac_standard_links(cfg, "../catalog.json", "../catalog.json")
+  expect_equal(rel("about")$href, "https://example.org/about")
+  expect_equal(rel("describedby")$title, "Docs")
+  # Without any address there is no link rather than a wrong one.
+  none <- stac_standard_links(list(catalog_config = list()), "../catalog.json", "../catalog.json")
+  expect_false(any(vapply(none, `[[`, "", "rel") %in% c("about", "describedby")))
+})
+
+test_that("the collection folders default to the standard names, and a catalog_path prefix is dropped", {
+  cfg <- list(catalog_config = list(catalog_path = "my-catalog"))
+  expect_equal(catalog_subdir(cfg, "forecast_path", "forecasts"), "forecasts")
+  expect_equal(catalog_subdir(cfg, "site_path", "sites"), "sites")
+  cfg$catalog_config$scores_path <- "my-catalog/scores"
+  expect_equal(catalog_subdir(cfg, "scores_path", "scores"), "scores")
+})

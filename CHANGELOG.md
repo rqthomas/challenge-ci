@@ -23,6 +23,27 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- The `check` stage (the `check` workflow, on every push and pull request) also checks that the
+  addresses in the config lead to a page: new `check_challenge_urls()`. A page that is not there
+  (404/410), a host that does not exist, or a Google Sheet that does not exist or is not shared is an
+  error; an unreachable or robot-refusing site is a warning; a private store's addresses are skipped.
+  `check offline` skips it.
+- The catalog's links default to the challenge's own site: `catalog_config$about_string` and
+  `documentation_url` to `challenge_url`, and `about_title` and `catalog_title` to
+  `challenge_long_name`, so a config need not repeat them (and cannot point them at a page that does
+  not exist). The collection folders (`forecast_path`, `scores_path`, `summaries_path`,
+  `targets_path`, `site_path`) were already optional and default to `forecasts`, `scores`,
+  `summaries`, `targets` and `sites`; the docs now say to leave them out, and that `catalog_path` is a
+  local folder name, not a repository. `bbox` defaults to the extent of the sites.
+- **A target group says each thing once.** `group_vars` can be the only place a group names its
+  variables: with `duration` and `max_horizon` in each entry, the group's `variable`, `duration` and
+  `max_horizon` lists can be left out and are made from `group_vars`, in its order. A group with a
+  `targets_script`, one duration and neither `targets_file` nor `targets_parquet_file` gets both,
+  named from the challenge: `https://<endpoint>/<targets_bucket>/project_id=<id>/duration=<D>/<theme>-targets.parquet`
+  and the CSV in `<targets_bucket>-csv/` with the same name ending `.csv`. Nothing a config
+  spells out is changed, so existing configs read exactly as before. New `resolve_target_groups()`
+  (done by `read_config()`, `config_problems()` and `target_variables()`); a tool that reads the raw
+  YAML, such as the example submission, follows the same two rules.
 - **A challenge needs no Google Sheet for its variables.** `read_variable_metadata()` builds
   the variables' long names, descriptions and latencies from each variable's `group_vars` entry
   (`long_name`, `description`, `latency`; the horizon comes from `max_horizon`), and

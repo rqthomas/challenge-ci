@@ -47,7 +47,7 @@ read_config <- function(path = config_path(), validate = TRUE) {
                                                 user$submissions$repos %||% list())
     user$submissions$github <- NULL
   }
-  cfg <- utils::modifyList(config_defaults(), user)
+  cfg <- resolve_target_groups(utils::modifyList(config_defaults(), user))
   # Defaults that depend on other settings.
   cfg$summaries_bucket <- cfg$summaries_bucket %||% cfg$forecasts_bucket
   if (validate) validate_config(cfg)
@@ -153,6 +153,56 @@ group_config <- function(cfg, group) {
   cfg$target_groups[[group]]
 }
 
+#' Fill in what a target group leaves out
+#'
+#' A group can name each of its variables once, in `group_vars`, with its
+#' `duration` and `max_horizon` (and `long_name`, `description`, `latency`), and
+#' leave out the `variable`, `duration` and `max_horizon` lists, which would
+#' repeat it: they are made from `group_vars`, in its order. A group with neither
+#' `targets_file` nor `targets_parquet_file`, and a `targets_script`, gets both,
+#' named from the challenge: the parquet at
+#' `https://<endpoint>/<targets_bucket>/project_id=<id>/duration=<D>/<theme>-targets.parquet`
+#' and the CSV copy in the `<targets_bucket>-csv` tree with the same name ending
+#' `.csv` (for a group with one duration; otherwise name the files). Settings that are
+#' given are never changed, so a config that spells everything out is read as it
+#' is. [read_config()], [config_problems()] and [target_variables()] do this.
+#'
+#' @inheritParams config_get
+#' @return `cfg` with the groups filled in.
+#' @export
+resolve_target_groups <- function(cfg) {
+  for (name in names(cfg[["target_groups"]])) {
+    group <- cfg[["target_groups"]][[name]]
+    vars <- group$group_vars
+    if (is.null(group$variable) && length(vars) > 0) {
+      field <- function(f, as, na) {
+        vapply(vars, function(v) {
+          value <- unlist(v[[f]])[1]
+          if (is.null(value)) na else as(value)
+        }, FUN.VALUE = na)
+      }
+      group$variable <- names(vars)
+      group$duration <- unname(field("duration", as.character, NA_character_))
+      group$max_horizon <- unname(field("max_horizon", as.numeric, NA_real_))
+    }
+    durations <- unique(as.character(unlist(group$duration)))
+    can_name <- is.null(group$targets_file) && is.null(group$targets_parquet_file) &&
+      !is.null(group$targets_script) && length(durations) == 1 && !is.na(durations) &&
+      rlang::is_string(cfg$endpoint) && rlang::is_string(cfg$targets_bucket) &&
+      rlang::is_string(cfg$project_id)
+    if (can_name) {
+      folder <- paste0("project_id=", cfg$project_id, "/duration=", durations, "/",
+                       group$theme %||% tolower(name), "-targets")
+      bucket <- sub("/+$", "", cfg$targets_bucket)
+      group$targets_parquet_file <- paste0("https://", cfg$endpoint, "/", bucket, "/", folder,
+                                           ".parquet")
+      group$targets_file <- paste0("https://", cfg$endpoint, "/", bucket, "-csv/", folder, ".csv")
+    }
+    cfg[["target_groups"]][[name]] <- group
+  }
+  cfg
+}
+
 #' Every variable the challenge forecasts, as a tidy table
 #'
 #' Each target group lists `variable`, `duration` and `max_horizon` as parallel
@@ -168,6 +218,7 @@ group_config <- function(cfg, group) {
 #' target_variables(read_config())
 #' }
 target_variables <- function(cfg) {
+  cfg <- resolve_target_groups(cfg)
   # `settings`, not `group`: tibble() would mask it with the `group` column.
   purrr::imap(cfg$target_groups, function(settings, group_name) {
     variables <- as.character(unlist(settings$variable))
@@ -237,6 +288,7 @@ validate_config <- function(cfg) {
 #' @rdname validate_config
 #' @export
 config_problems <- function(cfg) {
+  cfg <- resolve_target_groups(cfg)
   problems <- list()
   add <- function(severity, key, message) {
     problems[[length(problems) + 1]] <<- tibble::tibble(
@@ -360,6 +412,11 @@ config_problems <- function(cfg) {
         "(", length(variables), ", ", length(durations), ", ",
         length(horizons), ")"
       ))
+      next
+    }
+    if (anyNA(durations) || anyNA(horizons)) {
+      add("error", key, paste("every variable needs a `duration` and a `max_horizon`: give them",
+                              "in its `group_vars` entry (or in the group's lists)"))
       next
     }
     bad_duration <- durations[!is_iso_duration(durations)]

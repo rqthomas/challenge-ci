@@ -122,13 +122,13 @@ reading the parallel arrays directly.
 
 | Key | Req. | Description | Used by |
 |---|---|---|---|
-| `variable` | yes | Variables forecast in this group. | all |
-| `duration` | yes | ISO 8601 time step for each variable, parallel to `variable`: `P1D`, `P1W`, `PT30M`, ... | all |
-| `max_horizon` | yes | Longest accepted horizon for each variable, **in days**, parallel to `variable`. Submitted rows further ahead are dropped. | submissions |
+| `variable` | | Variables forecast in this group. Leave it out (with `duration` and `max_horizon`) and name each variable once in `group_vars`: the three lists are then made from `group_vars`, in its order. | all |
+| `duration` | | ISO 8601 time step for each variable, parallel to `variable`: `P1D`, `P1W`, `PT30M`, ... Or `group_vars$<variable>$duration`. | all |
+| `max_horizon` | | Longest accepted horizon for each variable, **in days**, parallel to `variable`. Submitted rows further ahead are dropped. Or `group_vars$<variable>$max_horizon`. | submissions |
 | `targets_script` | | Script the target-generation workflow runs for this group, relative to the challenge repository's root, e.g. `challenge/targets/aquatics_targets.R`. A group without one gets no targets job. | workflows |
 | `targets_large_runner` | | `true` to run the group's targets job on `ci$large_runner`. Default `false`. | workflows |
-| `targets_file` | | Public URL of the group's targets CSV, on the main store's `endpoint`, ending in `.csv` (a plain file a spreadsheet opens; `.csv.gz` is still written gzipped). It is the CSV *copy* of the native parquet, and the key that names the group. Put it in a folder tree of its own (the template uses `<targets_bucket>-csv`), not beside the parquet: a CSV in a folder that is opened as a parquet dataset (`arrow::open_dataset(folder)`) makes that call fail. The targets scripts upload it through `write_targets()`. | targets, scoring, baselines, catalog |
-| `targets_parquet_file` | `targets_file` with `.parquet` | Public URL of the group's native parquet targets, which every stage of the engine reads. Put it under `targets_bucket` (e.g. `.../targets/project_id=P/duration=D/lakes-targets.parquet`) with nothing else in that tree: the regular grid and the snapshots are written to sibling trees named from `targets_bucket`, and need it to be there. | targets, scoring, baselines, catalog |
+| `targets_file` | made from the challenge (a group with a `targets_script` and one duration) | Public URL of the group's targets CSV, `https://<endpoint>/<targets_bucket>-csv/project_id=<project_id>/duration=<D>/<theme>-targets.csv` when not set, on the main store's `endpoint`, ending in `.csv` (a plain file a spreadsheet opens; `.csv.gz` is still written gzipped). It is the CSV *copy* of the native parquet, and the key that names the group. Put it in a folder tree of its own (the template uses `<targets_bucket>-csv`), not beside the parquet: a CSV in a folder that is opened as a parquet dataset (`arrow::open_dataset(folder)`) makes that call fail. The targets scripts upload it through `write_targets()`. | targets, scoring, baselines, catalog |
+| `targets_parquet_file` | `https://<endpoint>/<targets_bucket>/project_id=<project_id>/duration=<D>/<theme>-targets.parquet` when neither this nor `targets_file` is set; otherwise `targets_file` with `.parquet` | Public URL of the group's native parquet targets, which every stage of the engine reads. Put it under `targets_bucket` (e.g. `.../targets/project_id=P/duration=D/lakes-targets.parquet`) with nothing else in that tree: the regular grid and the snapshots are written to sibling trees named from `targets_bucket`, and need it to be there. | targets, scoring, baselines, catalog |
 | `targets$regular_grid` | `false` | `true` also writes `<name>-grid.parquet`, to the tree `<targets_bucket>-grid/` (the native file's place under `targets_bucket`, in a tree of its own): every series (site and variable) has a row for each time step (the group's duration; weeks, days, hours, minutes or seconds) from its first observation to its last, with the observation null where there was none. For time series libraries that need evenly spaced data. | targets |
 | `targets$snapshots$every` | `none` | `daily`, `weekly` (weeks start Monday) or `monthly` keeps dated copies of the native parquet in the tree `<targets_bucket>-snapshots/`, as `project_id=P/duration=D/pub_date=<YYYY-MM-DD>/<name>.parquet` (UTC date of the run), so opening the tree as a dataset gives every snapshot with a `pub_date` column. The first run in each day, week or month writes one. Snapshots let a model be rebuilt on the targets it was given, since targets are revised. Nothing is deleted, and each is a full copy of the file, so choose the interval by storage. `none` writes none. | targets |
 | `thumbnail_link` | | Image for the group's catalog page. | catalog |
@@ -243,8 +243,8 @@ These settings drive the STAC catalog built by `run_stage("catalog")`
 
 | Key | Description |
 |---|---|
-| `catalog_title` | Title of the root catalog. |
-| `catalog_path` | Folder the catalog is written to, next to this repository (`../<catalog_path>`). The catalog workflow clones `catalog_repo` there. |
+| `catalog_title` | Title of the link to the challenge documentation in each collection. Default: `challenge_long_name`. |
+| `catalog_path` | Name of a local folder, next to this repository on the machine that runs the stage, where the catalog is written (`../<catalog_path>`). The catalog workflow clones `catalog_repo` (on `catalog_branch`) into it. It is not a repository or an address, and its name does not matter. |
 | `catalog_repo` | `owner/repo` the catalog is committed to. Each model item links to its raw JSON there. Defaults to `github_repo`. A catalog of its own repository needs `CATALOG_TOKEN`; see `catalog_branch`. |
 | `catalog_branch` | Branch of `catalog_repo` the catalog is committed to. Default: `main`, which suits a repository of its own. To keep the catalog in the challenge's own repository, leave out `catalog_repo` (or set it to `github_repo`) and set a branch of its own, such as `catalog`: the first run creates it empty, apart from the code, and the built-in token can push it (no `CATALOG_TOKEN`). A small catalog suits a branch; a large one, committed daily, bloats every clone of the code repository, so give it a repository. The validation warns if the catalog would land on the code's default branch. |
 | `parent_catalog_url` | Catalog that lists this one as a child. Optional; without it the root catalog has no parent link. |
@@ -252,13 +252,13 @@ These settings drive the STAC catalog built by `run_stage("catalog")`
 | `registration_columns` | Optional. Overrides the registration form questions the catalog reads, as `short_name: "Question text"`; see `?registration_columns` for the short names and defaults. |
 | `variable_metadata_columns` | Optional. Overrides the column names read from `target_metadata_gsheet`, if one is set (`long_name`, `variable`, `description`, `duration`). |
 | `duration_labels` | Optional. Readable names for durations in catalog folder names, e.g. `P1M: Monthly`. `P1D`, `PT1H`, `PT30M` and `P1W` have defaults. |
-| `forecast_path`, `scores_path`, `summaries_path`, `targets_path`, `noaa_path`, `site_path` | Folders for each collection inside `catalog_path`. |
-| `about_string`, `about_title` | Link to the challenge documentation, and its title. |
-| `documentation_url` | Challenge documentation site. |
+| `forecast_path`, `scores_path`, `summaries_path`, `targets_path`, `noaa_path`, `site_path` | Optional. The folder of each collection inside the catalog; the defaults, `forecasts`, `scores`, `summaries`, `targets`, `noaa_forecasts` and `sites`, are what nearly every challenge wants, so leave these out. (A value that starts with `<catalog_path>/`, as older configs wrote it, has that part dropped.) |
+| `about_string`, `about_title` | Link to the challenge documentation, and its title. Default: `challenge_url` and `challenge_long_name`. |
+| `documentation_url` | Challenge documentation site. Default: `challenge_url`. |
 | `forecasts_thumbnail`, `scores_thumbnail`, `summaries_thumbnail`, `targets_thumbnail`, `noaa_thumbnail`, `site_thumbnail` | Image for each collection. |
 | `forecasts_thumbnail_title`, `scores_thumbnail_title`, `summaries_thumbnail_title`, `targets_thumbnail_title`, `noaa_thumbnail_title`, `site_thumbnail_title` | Alt text for each image. |
 | `host_url`, `host_name` | Organisation hosting the challenge. |
-| `bbox` | Bounding box of all sites: `max_lat`, `min_lat`, `max_lon`, `min_lon`. |
+| `bbox` | Bounding box: `max_lat`, `min_lat`, `max_lon`, `min_lon`. Default: the extent of the sites in the site metadata. |
 | `site_type` | GeoJSON geometry type for the sites, e.g. `MultiPoint`. |
 | `site_metadata_url` | Site metadata CSV. Kept for the catalog and external tools; new code uses `sites$metadata_url`. |
 | `citation_doi`, `citation_doi_link`, `citation_text` | How to cite the challenge. |

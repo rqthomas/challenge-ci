@@ -41,7 +41,7 @@ challenge sets its own. "Large" means the self-hosted runner named by
 | `dashboard.yaml` (`_dashboard.yaml`) | 08:00 | GitHub | `run_stage() dashboard`, publishes to the challenge's `gh-pages` | `dashboard` |
 | `pipeline.yaml` (the stages above, chained) | 03:17 daily | as each stage | targets, baselines (weekly ones on Sunday), submissions, bundling, scoring, then dashboard and catalog, in that order (submissions also runs on its own, above) | each stage's own |
 | `docker.yaml` (`_docker.yaml`) | Sunday 00:00 | GitHub | builds `challenge/Dockerfile` as `ci$docker_image` | `docker` |
-| `check.yaml` (`_check.yaml`) | pull requests and pushes | GitHub | `run_stage() check` | — |
+| `check.yaml` (`_check.yaml`) | pull requests and pushes | GitHub | `run_stage() check`: the config, the files it names, and that the addresses in it lead to a page | — |
 
 The engine repository runs its own: `package-tests.yaml` (tests and R CMD
 check on pull requests), `docker.yaml` (the base image
@@ -146,6 +146,23 @@ first wins).
 The last step of a job pings the URL under its name in `ci$healthchecks`
 (through `ping_healthcheck()`), so a ping means the job succeeded. A job with
 no URL in the config is simply not monitored; add one to start monitoring it.
+
+### The address check
+
+The `check` workflow, on every push and pull request, also requests each address
+in the config (`check_challenge_urls()`): `challenge_url`, the catalog's about,
+documentation and host links, the DOI links and any address written in the
+citations, the thumbnails, the registration form, the Google Sheets, the
+repositories named in the config, and, when the store is public, the targets
+files. Addresses on a private main store are skipped. A page that is not there
+(404 or 410), a host that does not exist, or a Google Sheet that does not exist
+or is not shared with anyone who has the link, is an **error** and fails the
+run. A site that cannot be reached, refuses a robot (401, 403, 429) or has a
+server error is a **warning**, so a third party's outage does not stop a push,
+and a targets file that is not published yet (before the first targets run) is a
+warning too. A DOI is checked at doi.org (a 302 means it is registered), not at
+the publisher. With no network, one warning says nothing was checked. Run
+`Rscript -e 'challengeci::run_stage()' check offline` to skip it.
 
 ## Upgrading the engine
 

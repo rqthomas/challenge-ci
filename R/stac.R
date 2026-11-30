@@ -61,8 +61,11 @@ stac_standard_links <- function(cfg, parent, root) {
     stac_link("root", root),
     stac_link("self", "collection.json"),
     stac_link("cite-as", cc$citation_doi_link, type = NULL),
-    stac_link("about", cc$about_string, "text/html", cc$about_title),
-    stac_link("describedby", cc$documentation_url, "text/html", cc$catalog_title)
+    # The challenge's own site, unless the config points elsewhere.
+    stac_link("about", cc$about_string %||% cfg$challenge_url, "text/html",
+              cc$about_title %||% cfg$challenge_long_name),
+    stac_link("describedby", cc$documentation_url %||% cfg$challenge_url, "text/html",
+              cc$catalog_title %||% cfg$challenge_long_name)
   ))
 }
 

@@ -128,3 +128,63 @@ test_that("the catalog branch is checked", {
   problems <- config_problems(cfg)
   expect_equal(problems$severity[problems$key == "catalog_config$catalog_branch"], "error")
 })
+
+simple_config <- function() {
+  list(
+    project_id = "testcast", endpoint = "s3.example.org", targets_bucket = "bucket/targets",
+    forecasts_bucket = "bucket/forecasts", scores_bucket = "bucket/scores",
+    sites = list(metadata_url = "sites.csv"),
+    target_groups = list(Lakes = list(
+      targets_script = "challenge/targets/lakes.R", theme = "lakes",
+      group_vars = list(
+        temperature = list(duration = "P1D", max_horizon = 30, long_name = "Water_temperature"),
+        chla = list(duration = "P1D", max_horizon = 14))))
+  )
+}
+
+test_that("a group needs name each variable only once, in group_vars", {
+  cfg <- resolve_target_groups(simple_config())
+  group <- cfg$target_groups$Lakes
+  # The lists are made from group_vars, in its order.
+  expect_equal(group$variable, c("temperature", "chla"))
+  expect_equal(group$duration, c("P1D", "P1D"))
+  expect_equal(group$max_horizon, c(30, 14))
+  vars <- target_variables(simple_config())
+  expect_equal(vars$variable, c("temperature", "chla"))
+  expect_equal(vars$max_horizon, c(30, 14))
+  # The files are named from the challenge: parquet in targets_bucket, the CSV in a tree of its own.
+  expect_equal(group$targets_parquet_file,
+               "https://s3.example.org/bucket/targets/project_id=testcast/duration=P1D/lakes-targets.parquet")
+  expect_equal(group$targets_file,
+               "https://s3.example.org/bucket/targets-csv/project_id=testcast/duration=P1D/lakes-targets.csv")
+  expect_equal(targets_object(cfg, "Lakes"),
+               "main/bucket/targets/project_id=testcast/duration=P1D/lakes-targets.parquet")
+  expect_equal(nrow(config_problems(simple_config())), 0)
+  # Resolving again changes nothing.
+  expect_identical(resolve_target_groups(cfg), cfg)
+})
+
+test_that("what a group gives is never replaced", {
+  cfg <- simple_config()
+  cfg$target_groups$Lakes$variable <- c("temperature", "chla")
+  cfg$target_groups$Lakes$duration <- c("P1D", "P1D")
+  cfg$target_groups$Lakes$max_horizon <- c(30, 14)
+  cfg$target_groups$Lakes$targets_file <- "https://s3.example.org/bucket/x/lakes.csv.gz"
+  out <- resolve_target_groups(cfg)$target_groups$Lakes
+  expect_equal(out$targets_file, "https://s3.example.org/bucket/x/lakes.csv.gz")
+  expect_null(out$targets_parquet_file)       # the parquet is then named beside the CSV
+  # No script, or several durations: no names are made up.
+  none <- simple_config()
+  none$target_groups$Lakes$targets_script <- NULL
+  expect_null(resolve_target_groups(none)$target_groups$Lakes$targets_file)
+  mixed <- simple_config()
+  mixed$target_groups$Lakes$group_vars$chla$duration <- "P1W"
+  expect_null(resolve_target_groups(mixed)$target_groups$Lakes$targets_file)
+})
+
+test_that("a variable without a duration or max_horizon is an error that says where to put it", {
+  cfg <- simple_config()
+  cfg$target_groups$Lakes$group_vars$chla$max_horizon <- NULL
+  p <- config_problems(cfg)
+  expect_match(p$message[p$severity == "error"], "group_vars")
+})

@@ -20,7 +20,7 @@
 #' | `catalog` | optional catalog parts | [run_catalog()] |
 #' | `dashboard` | optional output folder (default `dashboard/docs`) | [render_dashboard()] |
 #' | `register` | | [run_registration()], for the issue in `ISSUE_BODY` and `ISSUE_NUMBER` |
-#' | `check` | | [check_challenge_repo()] |
+#' | `check` | `offline` skips the addresses | [check_challenge_repo()], [check_challenge_urls()] |
 #'
 #' Environment variables: `CHALLENGE_CONFIG` (config file), `DRY_RUN` and
 #' `DRY_RUN_DIR` (see [is_dry_run()]), `VERBOSE`, and the credential variables
@@ -127,6 +127,11 @@ stage_runners <- list(
   },
   check = function(args) {
     problems <- check_challenge_repo(".")
+    # The addresses in the config must lead somewhere. `check offline` skips that, for a
+    # machine with no network.
+    if (!identical(args[1], "offline")) {
+      problems <- dplyr::bind_rows(problems, check_challenge_urls("."))
+    }
     if (nrow(problems) > 0) print(problems, n = Inf)
     if (any(problems$severity == "error")) cli::cli_abort("The challenge repository has errors.")
     cli::cli_alert_success("The challenge repository is consistent.")
