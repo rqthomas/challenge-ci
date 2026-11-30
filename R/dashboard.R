@@ -320,8 +320,7 @@ dashboard_stats <- function(cfg, conn, now) {
       dplyr::collect()
   }
   files <- targets_files(cfg)
-  targets <- readr::read_csv(files, col_select = c("datetime", "variable"),
-                             show_col_types = FALSE, progress = FALSE)
+  targets <- read_targets_data(files, c("datetime", "variable"))
   list(
     n_forecasts = as.numeric(counts$n_forecasts),
     n_models = as.numeric(counts$n_models),

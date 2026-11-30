@@ -9,14 +9,18 @@ targets_files(cfg, files = target_variables(cfg)$targets_file)
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
-\item{files}{Targets file URLs. Defaults to every group's.}
+\item{files}{The groups' \code{targets_file} settings (the CSV addresses, which
+name the groups). Defaults to every group's.}
 }
 \value{
-A character vector of URLs or local paths.
+A character vector of URLs or local paths, parquet where it exists.
+Read them with \code{\link[=read_targets_data]{read_targets_data()}}.
 }
 \description{
-Every target group's \code{targets_file}, once each. In a dry run, a file that
-an earlier dry run wrote (with \code{\link[=write_targets]{write_targets()}}, into the same
+Every target group's native (parquet) targets file, once each; a group whose
+parquet has not been written yet (the targets stage has not run since the
+parquet was introduced) is read from its CSV instead. In a dry run, a file
+that an earlier dry run wrote (with \code{\link[=write_targets]{write_targets()}}, into the same
 \code{DRY_RUN_DIR}) is read from there instead of from the store. Later stages
 can then be dry-run on targets that are not published yet, as when
 launching a challenge.

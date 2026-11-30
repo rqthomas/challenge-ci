@@ -91,6 +91,7 @@ config_defaults <- function() {
                          secret_env = "AWS_SECRET_ACCESS_KEY_SUBMISSIONS"),
       scratch = list(key_env = "EFI_NRP_KEY", secret_env = "EFI_NRP_SECRET")
     ),
+    targets = list(regular_grid = FALSE, snapshots = list(every = "none")),
     submissions = list(
       use_bucket = TRUE,
       baselines_destination = "submissions_bucket",
@@ -281,6 +282,17 @@ config_problems <- function(cfg) {
   if (!is.null(cfg$submissions$bucket$delete_processed) &&
         !rlang::is_bool(cfg$submissions$bucket$delete_processed)) {
     add("error", "submissions$bucket$delete_processed", "must be true or false")
+  }
+  # [["targets"]], not $targets: `$` would match the key targets_bucket of a config without one.
+  grid <- cfg[["targets"]]$regular_grid
+  if (!is.null(grid) && !rlang::is_bool(grid)) {
+    add("error", "targets$regular_grid", "must be true or false")
+  }
+  every <- cfg[["targets"]]$snapshots$every
+  every_ok <- c("none", "daily", "weekly", "monthly")
+  if (!is.null(every) && !(rlang::is_string(every) && every %in% every_ok)) {
+    add("error", "targets$snapshots$every",
+        "must be \"none\", \"daily\", \"weekly\" or \"monthly\"")
   }
   pub <- cfg$submissions$repos$pub_datetime
   if (!is.null(pub) && !(rlang::is_string(pub) && pub %in% c("processed", "commit"))) {

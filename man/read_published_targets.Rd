@@ -16,5 +16,6 @@ The targets as a tibble, or \code{NULL} when no file has been published
 yet. Read errors are raised, never taken to mean "no file".
 }
 \description{
-Read the targets file currently published for a group
+The native parquet, or the CSV for a group that has not published its parquet
+yet.
 }

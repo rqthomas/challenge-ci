@@ -26,7 +26,7 @@ export function init() {
     const targets = meta.datasets?.find((d) => d.id === 'targets');
     for (const host of readers) {
       mount(host, codeBlock({
-        id: 'targets', format: targets?.format || 'CSV, gzip', urls: [host.dataset.url],
+        id: 'targets', format: targets?.format || 'Parquet file', urls: [host.dataset.url],
         public: targets ? targets.public : meta.access.public_read,
       }));
     }

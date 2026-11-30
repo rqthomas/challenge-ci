@@ -37,7 +37,9 @@ Rscript -e 'challengeci::run_stage()' <stage> [arguments]
 `?run_stage` lists the stages: `submissions`, `register`, `bundle`, `score`, `baselines`,
 `drivers-stage1-2`, `drivers-stage3`, `catalog`, `dashboard` and `check`.
 Targets are the exception: the challenge's own `targets_script`s run directly
-and end with `format_targets() |> check_targets() |> write_targets()`.
+and end with `format_targets() |> check_targets() |> write_targets()`, which writes the
+parquet (the native format), a CSV copy and the optional grid and snapshots
+(see [operations.md](operations.md#targets-files-and-snapshots)).
 
 ## Working on the engine with a challenge
 

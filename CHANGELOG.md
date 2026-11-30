@@ -23,6 +23,22 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Targets are parquet-native.** `write_targets()` now writes each group's targets as a
+  parquet file (typed, sorted by variable, site and time, zstd, with the challenge, group and
+  duration in the file metadata) and a CSV of the same rows. Every stage of the engine
+  (baselines, scoring, dashboard, catalog, the targets check) reads the parquet, falling back to
+  the CSV for a group whose parquet is not published yet. Each kind of file has a folder tree of
+  its own, so that `arrow::open_dataset(folder)` and DuckDB globs never meet a file of another
+  kind: the native parquet is at `targets_parquet_file` (new optional key; by default `targets_file`
+  with `.parquet`, beside the CSV, which keeps every published name), the CSV at `targets_file` (set
+  it to a `.csv` name, in a tree of its own, for a plain uncompressed CSV; a `.csv.gz` name is still
+  written gzipped), and the optional extras in trees named from `targets_bucket`. New `targets`
+  block, both options off by default: `regular_grid` also writes `<name>-grid.parquet` to
+  `<targets_bucket>-grid/` (a row for each time step of each series between its first and last
+  observation, the observation empty where missing), and `snapshots: {every: daily|weekly|monthly}`
+  keeps dated copies of the parquet in `<targets_bucket>-snapshots/`, partitioned by `pub_date`
+  (`.../duration=P1D/pub_date=2026-11-30/<name>.parquet`). The dashboard's Data and Targets pages
+  and the STAC catalog link the parquet and the CSV. Run the targets stage once after upgrading.
 - New key `submissions$repos$pub_datetime` (`processed`, the default, or `commit`): the
   `pub_datetime` of a forecast read from a git repository is the time it is processed, as for the
   bucket, or, with `commit`, the time of the commit that made its current content (the processing

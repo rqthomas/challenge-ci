@@ -67,11 +67,7 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
   if (!is_dry_run()) duckdb_connect(cfg, "scratch", conn = conn)
   project <- cfg$project_id
 
-  targets <- duckdbfs::open_dataset(
-    targets_files(cfg),
-    format = "csv", recursive = FALSE, conn = conn,
-    parser_options = list(nullstr = "NA")
-  ) |>
+  targets <- open_targets_dataset(targets_files(cfg), conn) |>
     dplyr::filter(.data$project_id == project, .data$datetime > since,
                   !is.na(.data$observation))
 

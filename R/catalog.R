@@ -743,9 +743,8 @@ first_parquet_file <- function(fs, path) {
 #' @export
 targets_summary <- function(cfg) {
   files <- targets_files(cfg)
-  datetimes <- readr::read_csv(files, col_select = "datetime", show_col_types = FALSE,
-                               progress = FALSE)$datetime
-  sample <- readr::read_csv(files[1], n_max = 1000, show_col_types = FALSE, progress = FALSE)
+  datetimes <- read_targets_data(files, "datetime")$datetime
+  sample <- utils::head(read_targets_data(files[1]), 1000)
   list(start = min(datetimes, na.rm = TRUE), end = max(datetimes, na.rm = TRUE),
        schema = r_schema(sample))
 }
@@ -781,10 +780,17 @@ build_sites_collection <- function(cfg, targets, out_dir) {
 #' @export
 build_targets_collection <- function(cfg, targets, out_dir) {
   cc <- cfg$catalog_config
-  files <- purrr::compact(purrr::map(cfg$target_groups, "targets_file"))
+  groups <- names(cfg$target_groups)
+  groups <- groups[!purrr::map_lgl(groups, \(g) is.null(targets_url(cfg, g)))]
+  # The native parquet first, then the CSV copy of the same rows.
   assets <- c(
     list(thumbnail = thumbnail_asset(cc$targets_thumbnail, cc$targets_thumbnail_title)),
-    purrr::imap(files, function(url, group) csv_asset(url, paste(group, "Target Access")))
+    purrr::map(rlang::set_names(groups), function(g) {
+      parquet_file_asset(targets_url(cfg, g, "parquet"), paste(g, "Target Access (parquet)"))
+    }),
+    purrr::map(rlang::set_names(groups, paste0(groups, "_csv")), function(g) {
+      csv_asset(targets_url(cfg, g, "csv"), paste(g, "Target Access (CSV)"))
+    })
   )
   collection <- stac_collection(
     id = "targets", title = "Targets",

@@ -328,6 +328,54 @@ archive-parquet/<model path>/...   bundled, kept as the raw record
   'challengeci::run_stage()' bundle forecasts` reads the real buckets, writes
   the bundles locally, and counts the rows in every bundle before and after.
 
+## Targets files and snapshots
+
+The targets stage writes, for each group (all through `write_targets()`, so a
+dry run catches them), into one folder tree per kind of file, so that opening a
+folder as a dataset (`arrow::open_dataset(folder)`, a DuckDB `**/*.parquet`
+glob, Hugging Face `datasets`) never meets a file of another kind: a CSV makes
+that call fail, and a grid or a snapshot would count every row twice.
+
+| Tree (under the store) | Always? | What |
+|---|---|---|
+| `targets/project_id=P/duration=D/<name>.parquet` | yes | The native file (`targets_parquet_file`; `targets_bucket` is the tree's root): typed, sorted, zstd, with file metadata. The engine's other stages read this one. Nothing else is in this tree. |
+| wherever `targets_file` says, e.g. `targets-csv/...` | yes | The same rows as plain text, for spreadsheets and people. A `.csv.gz` name is written gzipped. |
+| `targets-grid/project_id=P/duration=D/<name>-grid.parquet` | `targets$regular_grid: true` | Every series has a row for each time step between its first and last observation, the observation empty where there was none. |
+| `targets-snapshots/project_id=P/duration=D/pub_date=<YYYY-MM-DD>/<name>.parquet` | `targets$snapshots$every` is `daily`, `weekly` or `monthly` | A dated copy of the native file. |
+
+The grid and snapshot trees are named from `targets_bucket` (its value with
+`-grid` or `-snapshots` added), so the native file must be under
+`targets_bucket`; the CSV can be anywhere on the store.
+
+**How snapshots work.** A snapshot is the native parquet as it was on one day,
+for rebuilding or comparing a model on the targets it was given (targets are
+revised as late data arrive). At the end of a targets run the engine lists the
+group's series in `targets-snapshots/` and writes the file into
+`pub_date=<date>/` (the run's UTC date) if no snapshot exists yet for the
+current period: the day for `daily`, the week starting Monday for `weekly`, the
+calendar month for `monthly`. The first run of a period writes it and the rest of
+the period write none, so a repeated run adds no copies and a skipped run is made
+up by the next. Because the date is a hive partition, opening the tree as a
+dataset gives every snapshot with a `pub_date` column:
+`arrow::open_dataset(".../targets-snapshots/")` then
+`filter(pub_date == "2026-11-30")`. A snapshot is a copy of the native file as
+just uploaded, and the grid is not copied (it can be rebuilt from the native
+file). Nothing is ever deleted by the engine. Each is a full copy, so a year of
+daily snapshots is 365 times the size of the parquet; choose the interval by
+storage, or put a lifecycle rule on the `targets-snapshots` prefix of the bucket.
+A snapshot is written after the targets are uploaded, so a failure of the
+snapshot fails the run but leaves the new targets published.
+
+**Upgrading a challenge that has CSV targets only.** The engine's readers use
+the parquet and fall back to the CSV for a group whose parquet is not published
+yet, so stages that run before the first targets run keep working. Run the
+targets stage once to publish the parquet. Without `targets_parquet_file` the
+parquet goes beside the CSV (same folder, same name, `.parquet`), which keeps
+every published file name; but a folder with both is not safe for
+`open_dataset(folder)`, so for a new challenge set `targets_parquet_file` and
+put `targets_file` in a tree of its own. External readers of the CSV are not
+affected as long as `targets_file` keeps its name.
+
 ## The submissions bucket workaround
 
 Since 2026-09-08 the NRP submissions key can only list the submissions bucket:

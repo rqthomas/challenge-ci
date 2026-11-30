@@ -31,9 +31,12 @@ export function snippet(dataset, language, access) {
   }
   const parts = splitUrl(url);
   if (!parts) return `# ${url}`;
-  const csv = dataset.format.startsWith('CSV');
+  // One file (CSV, or the targets' parquet) is read whole; anything else is a folder of parquet.
+  const parquetFile = dataset.format.startsWith('Parquet file');
+  const csv = dataset.format.startsWith('CSV') || parquetFile;
   const open = access.public_read;
   if (language === 'R') {
+    if (parquetFile && open) return `targets <- arrow::read_parquet("${url}")`;
     if (csv && open) return `targets <- readr::read_csv("${url}")`;
     if (csv) {
       return [
@@ -45,7 +48,7 @@ export function snippet(dataset, language, access) {
         '    access_key_id = Sys.getenv("S3_KEY"),',
         '    secret_access_key = Sys.getenv("S3_SECRET")))))',
         `obj <- s3$get_object(Bucket = "${parts.bucket}", Key = "${parts.key}")`,
-        'targets <- readr::read_csv(obj$Body)',
+        parquetFile ? 'targets <- arrow::read_parquet(obj$Body)' : 'targets <- readr::read_csv(obj$Body)',
       ].join('\n');
     }
     return [
@@ -59,17 +62,18 @@ export function snippet(dataset, language, access) {
     ].join('\n');
   }
   if (language === 'Python') {
+    if (parquetFile && open) return `import pandas as pd\n\ntargets = pd.read_parquet("${url}")`;
     if (csv && open) return `import pandas as pd\n\ntargets = pd.read_csv("${url}")`;
     if (csv) {
       return [
-        'import os, boto3, pandas as pd', '',
+        parquetFile ? 'import io, os, boto3, pandas as pd' : 'import os, boto3, pandas as pd', '',
         '# Keep the key in environment variables, never in the script.',
         's3 = boto3.client("s3",',
         `  endpoint_url="https://${parts.endpoint}",`,
         '  aws_access_key_id=os.environ["S3_KEY"],',
         '  aws_secret_access_key=os.environ["S3_SECRET"])',
         `obj = s3.get_object(Bucket="${parts.bucket}", Key="${parts.key}")`,
-        'targets = pd.read_csv(obj["Body"])',
+        parquetFile ? 'targets = pd.read_parquet(io.BytesIO(obj["Body"].read()))' : 'targets = pd.read_csv(obj["Body"])',
       ].join('\n');
     }
     return [

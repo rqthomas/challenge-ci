@@ -4,7 +4,7 @@
 \alias{targets_object}
 \title{Where a target group's targets file is stored}
 \usage{
-targets_object(cfg, group, alias = "main")
+targets_object(cfg, group, alias = "main", format = "parquet")
 }
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
@@ -12,11 +12,15 @@ targets_object(cfg, group, alias = "main")
 \item{group}{Name of a target group, e.g. \code{"Aquatics"}.}
 
 \item{alias}{Remote connection (alias) of the main store.}
+
+\item{format}{Which file: \code{"parquet"} (the default, the native one),
+\code{"csv"} or \code{"grid"}.}
 }
 \value{
 A remote path.
 }
 \description{
 The group's \code{targets_file} setting is a public URL on the main store's
-endpoint. This returns the same object as a remote path.
+endpoint, and the other files are named from it (see \code{\link[=targets_url]{targets_url()}}). This
+returns the same object as a remote path.
 }

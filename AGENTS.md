@@ -64,6 +64,12 @@ DRY_RUN=true Rscript -e 'challengeci::run_stage()' <stage>   # from a challenge 
 
 ## Known traps
 
+- `cfg$targets` partially matches `targets_bucket` in a config that has no `targets` block: use
+  `cfg[["targets"]]`.
+- Keep each kind of targets file (native parquet, CSV, grid, snapshots) in its own folder tree:
+  `arrow::open_dataset(folder)` fails on a CSV in it, and a grid or snapshot there is counted twice.
+- `readr::read_csv(col_select = NULL)` reads no columns (not all); omit the argument instead.
+- duckdb's `COPY ... (KV_METADATA {...})` needs quoted keys for words like `group`.
 - `duckdbfs::open_dataset()` on a single remote file: pass `recursive = FALSE`,
   or it appends `/**`.
 - duckdb (>= 2.0) and arrow uploads fail on OSN: write locally, then upload

@@ -226,10 +226,8 @@ format_utc <- function(x) format(as.POSIXct(x, tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ"
 # The observations at every group's focal sites, all of their history: what the
 # targets page plots, and (the recent part) what the forecast charts show.
 focal_observations <- function(cfg) {
-  readr::read_csv(targets_files(cfg),
-                  col_select = dplyr::any_of(c("site_id", "datetime", "variable", "duration",
-                                               "observation")),
-                  show_col_types = FALSE, progress = FALSE) |>
+  read_targets_data(targets_files(cfg),
+                    c("site_id", "datetime", "variable", "duration", "observation")) |>
     dplyr::filter(!is.na(.data$observation)) |>
     dplyr::semi_join(focal_site_table(cfg), by = c("variable", "site_id"))
 }
@@ -413,8 +411,13 @@ dashboard_datasets <- function(cfg, variables, publish_results = TRUE) {
   }
   datasets <- list(
     dataset("targets", "Targets",
-            "The observations to forecast. Forecasts are scored against them.",
-            "CSV, gzip", unique(stats::na.omit(variables$targets_file))),
+            paste("The observations to forecast. Forecasts are scored against them. The file is",
+                  "parquet, with a plain CSV copy of the same rows beside it, named like it",
+                  "but ending in .csv."),
+            "Parquet file",
+            unique(stats::na.omit(purrr::map_chr(unique(variables$group), function(g) {
+              targets_url(cfg, g, "parquet") %||% NA_character_
+            })))),
     dataset("forecasts", "Forecasts",
             paste("Every forecast that passed validation, from every model and baseline,",
                   "partitioned by duration, model and date."),

@@ -233,8 +233,28 @@ observations <- ...  # site_id, datetime, variable, observation
 observations |>
   format_targets(cfg, duration = "P1D") |>  # standard columns and types
   check_targets(cfg, "<Group>") |>          # stops if rows, sites or variables went missing
-  write_targets(cfg, "<Group>")             # uploads to the group's targets_file
+  write_targets(cfg, "<Group>")             # uploads the parquet and the CSV
 ```
+
+`write_targets()` writes the targets in their native format, **parquet** (typed,
+sorted by variable, site and time, zstd-compressed, with the challenge, group and
+duration in the file's metadata), which every stage of the engine reads, and a
+plain **CSV** of the same rows beside it for people (a spreadsheet opens it).
+Each kind of file has a folder tree of its own, so that opening a folder as a
+dataset never meets a file of another kind. Set `targets_parquet_file` to the
+parquet under `targets_bucket` (`.../targets/project_id=P/duration=D/lakes-targets.parquet`)
+and `targets_file` to the CSV in a tree of its own
+(`.../targets-csv/project_id=P/duration=D/lakes-targets.csv`; the CSV is not
+compressed, and a name ending in `.csv.gz` is still written gzipped).
+The `targets` block of the config adds two options, both off by default:
+`regular_grid: true` also writes a grid (`targets-grid/.../lakes-targets-grid.parquet`),
+with a row for every time step of every series, from its first observation to its
+last, the observation empty where there was none; and `snapshots: {every: weekly}`
+(or `daily`, `monthly`) keeps dated copies of the parquet in
+`targets-snapshots/.../pub_date=<date>/`, the first run of each period writing
+one, so that a model can be rebuilt on the targets it was given. See
+[configuration.md](configuration.md) and
+[operations.md](operations.md#targets-files-and-snapshots).
 
 `check_targets()` compares the new targets with the published file and refuses
 to upload if they lost more than 5% of the rows, a site or a variable. Put

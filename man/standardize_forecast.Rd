@@ -20,7 +20,8 @@ standardize_forecast(
 \item{file_info}{One row of \code{\link[=parse_submission_filename]{parse_submission_filename()}} for the file; only
 used with \code{legacy}.}
 
-\item{pub_datetime}{When the forecast was published (processed).}
+\item{pub_datetime}{When the forecast was published: processed, or for a git
+repository's file optionally committed.}
 
 \item{legacy}{Fill in missing columns from the file name and config.}
 }

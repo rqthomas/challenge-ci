@@ -4,7 +4,7 @@
 \alias{write_targets}
 \title{Upload a group's targets}
 \usage{
-write_targets(targets, cfg, group)
+write_targets(targets, cfg, group, today = Sys.time())
 }
 \arguments{
 \item{targets}{Targets that passed \code{\link[=check_targets]{check_targets()}}.}
@@ -12,11 +12,33 @@ write_targets(targets, cfg, group)
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
 \item{group}{Name of a target group, e.g. \code{"Aquatics"}.}
+
+\item{today}{The time of the run, which names a snapshot.}
 }
 \value{
-The destination written, invisibly.
+The native file's destination, invisibly.
 }
 \description{
-Writes \verb{<group's targets file name>} and uploads it to the location in the
-group's \code{targets_file} setting, or to \code{\link[=dry_run_dir]{dry_run_dir()}} in a dry run.
+Writes the targets in their native format, parquet, and a CSV of the same
+rows, and uploads them to the locations named by the group's settings (see
+\code{\link[=targets_url]{targets_url()}}), or to \code{\link[=dry_run_dir]{dry_run_dir()}} in a dry run. The parquet is typed
+(a UTC timestamp, a numeric observation with real nulls), sorted by variable,
+site and time, compressed with zstd, and carries the challenge, group,
+duration, time of writing and variable names as file metadata.
+The CSV is not compressed (a spreadsheet opens it) unless the group's
+\code{targets_file} ends in \code{.csv.gz}.
+}
+\details{
+Two more outputs are optional, from the \code{targets} block of the config:
+\itemize{
+\item \code{targets$regular_grid}: also write \verb{<name>-grid.parquet}, in the
+\verb{<targets_bucket>-grid} folder tree, in which every series (site and
+variable) has a row for each time step from its first observation to its
+last, the observation missing (null) where there was none. Time series
+libraries that need evenly spaced data read it directly.
+\item \code{targets$snapshots$every} (\code{daily}, \code{weekly} or \code{monthly}): when the
+current period has no snapshot yet, also keep a dated copy of the native
+file in the \verb{<targets_bucket>-snapshots} folder tree, see
+\code{\link[=write_targets_snapshot]{write_targets_snapshot()}}.
+}
 }

@@ -202,6 +202,21 @@ csv_asset <- function(url, title) {
   )
 }
 
+# Asset pointing at one parquet file, with R code to read it.
+parquet_file_asset <- function(url, title) {
+  list(
+    href = url,
+    type = "application/x-parquet",
+    title = title,
+    roles = list("data"),
+    description = paste0(
+      "This R code will return the data in this file.\n\n### R\n\n```{r}\n",
+      "# Use code below\n\nurl <- \"", url, "\"\n",
+      "df <- arrow::read_parquet(url)\n```"
+    )
+  )
+}
+
 thumbnail_asset <- function(href, title) {
   if (is.null(href)) return(NULL)
   list(href = href, type = "image/JPEG", roles = list("thumbnail"), title = title)

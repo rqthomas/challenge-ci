@@ -47,7 +47,8 @@ In the tables,
 md <- function(df) paste(knitr::kable(df, format = "pipe"), collapse = "\n")
 
 render_tabs(purrr::map(groups, function(group) {
-  url <- cfg$target_groups[[group]]$targets_file
+  csv_url <- cfg$target_groups[[group]]$targets_file
+  url <- targets_url(cfg, group, "parquet")
   prose_file <- file.path("_content", "targets", paste0(group, ".md"))
   prose <- if (file.exists(prose_file)) readLines(prose_file) else character()
   table <- variables |>
@@ -58,15 +59,19 @@ render_tabs(purrr::map(groups, function(group) {
   if (is.null(url)) {
     return(list(title = group, text = c(prose, "", md(table)), widget = NULL))
   }
-  targets <- readr::read_csv(targets_files(cfg, url), show_col_types = FALSE, progress = FALSE)
+  targets <- read_targets_data(targets_files(cfg, csv_url))
   # The time series are drawn in the browser (js/pages/targets.js) from the
   # staged data, like the forecasts on the explorer.
   chart <- paste0('<div data-targets-group="', group, '"></div>')
   list(
     title = group,
     text = c(prose, "", md(table), "",
-             "The target file is at the following URL:", "",
+             "The target file (parquet) is at the following URL:", "",
              paste0("[`", url, "`](", url, ")"), "",
+             if (!is.null(csv_url)) {
+               paste0("The same rows as a plain CSV, which a spreadsheet opens: [`", csv_url,
+                      "`](", csv_url, ")\n")
+             },
              "Read it with the code below (the same as on the [Data](data.html) page):", "",
              # The code is drawn in the browser (js/snippets.js), as on the Data page:
              # open buckets are read directly, private ones with a key from the environment.
