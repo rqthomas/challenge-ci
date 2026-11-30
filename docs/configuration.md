@@ -140,6 +140,9 @@ reading the parallel arrays directly.
 | `group_vars` | | Per-variable catalog details, keyed by variable name. | catalog |
 | `group_vars$<variable>$duration` | | Must agree with the group's `duration` entry for the variable. | catalog |
 | `group_vars$<variable>$max_horizon` | | Must agree with the group's `max_horizon` entry for the variable. | catalog |
+| `group_vars$<variable>$long_name` | the variable's name | The variable's long name, what the dashboard calls it and the catalog names it (`Daily_<long_name>`), e.g. `Water_temperature`. Without it (and without a sheet row) the variable's own name is used, with a warning. | dashboard, catalog |
+| `group_vars$<variable>$description` | | What the variable is, shown on the Targets page and in the catalog, e.g. `Surface Mean Daily Water Temperature (Celsius)`. | dashboard, catalog |
+| `group_vars$<variable>$latency` | | A text for the time between an observation and its appearance in the targets, e.g. `~ 3 days`, shown in the Targets page's table. | dashboard |
 | `group_vars$<variable>$var_doi` | | DOI of the paper describing this variable's forecasts, or `"None"`. | catalog |
 | `group_vars$<variable>$var_citation` | | Citation for that paper, or `"None"`. | catalog |
 
@@ -188,7 +191,7 @@ Aquatics:
 | Key | Description | Used by |
 |---|---|---|
 | `model_metadata_gsheet` | Google Sheet of model registrations (form responses). Must be readable by anyone with the link; it is read as a CSV export. Only rows for this `project_id` are used, one per `model_id`. | catalog |
-| `target_metadata_gsheet` | Google Sheet of variable long names and descriptions, one row per variable and duration. Read the same way. | catalog |
+| `target_metadata_gsheet` | Optional. A Google Sheet of variable long names, descriptions, horizons and latencies, one row per variable and duration, read the same way. The config's `group_vars` (`long_name`, `description`, `latency`; the horizon is `max_horizon`) is enough on its own and wins where both say something; the sheet fills in what the config leaves out. | catalog |
 
 ## GitHub Actions (`ci`)
 
@@ -247,7 +250,7 @@ These settings drive the STAC catalog built by `run_stage("catalog")`
 | `parent_catalog_url` | Catalog that lists this one as a child. Optional; without it the root catalog has no parent link. |
 | `site_columns_file` | CSV (`column`, `description`) describing the site metadata columns, for the sites collection. Optional. |
 | `registration_columns` | Optional. Overrides the registration form questions the catalog reads, as `short_name: "Question text"`; see `?registration_columns` for the short names and defaults. |
-| `variable_metadata_columns` | Optional. Overrides the column names read from `target_metadata_gsheet` (`long_name`, `variable`, `description`, `duration`). |
+| `variable_metadata_columns` | Optional. Overrides the column names read from `target_metadata_gsheet`, if one is set (`long_name`, `variable`, `description`, `duration`). |
 | `duration_labels` | Optional. Readable names for durations in catalog folder names, e.g. `P1M: Monthly`. `P1D`, `PT1H`, `PT30M` and `P1W` have defaults. |
 | `forecast_path`, `scores_path`, `summaries_path`, `targets_path`, `noaa_path`, `site_path` | Folders for each collection inside `catalog_path`. |
 | `about_string`, `about_title` | Link to the challenge documentation, and its title. |

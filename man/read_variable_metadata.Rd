@@ -10,11 +10,18 @@ read_variable_metadata(cfg)
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 }
 \value{
-A tibble with columns \code{variable}, \code{duration}, \code{long_name} and
-\code{description}, plus the sheet's other columns (such as horizon and
-latency), one row per variable and duration.
+A tibble with one row per variable and duration and columns
+\code{variable}, \code{duration}, \code{long_name}, \code{description}, \code{horizon} and
+\code{latency} (text, \code{NA} where nothing says), plus any other columns of the
+sheet (such as \code{class}).
 }
 \description{
-Reads the target metadata sheet (\code{target_metadata_gsheet}). The sheet has
-one row per variable and duration.
+The challenge's variables with what the dashboard and the catalog say about
+each. They come from the config: the \code{group_vars} entry of each variable in
+its target group gives \code{long_name}, \code{description} and \code{latency} (a text such
+as \code{"~ 3 days"}, the time between an observation and its appearance in the
+targets), and the horizon is its \code{max_horizon}. A challenge needs no
+spreadsheet. If \code{target_metadata_gsheet} is set, a Google Sheet of the same
+(one row per variable and duration) fills in what the config leaves out; the
+config wins where both say something.
 }

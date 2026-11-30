@@ -54,7 +54,7 @@ render_tabs(purrr::map(groups, function(group) {
   table <- variables |>
     dplyr::filter(.data$group == !!group) |>
     dplyr::select(dplyr::any_of(c("variable", "duration", "description",
-                                  "horizon", "Latency"))) |>
+                                  "horizon", "latency", "Latency"))) |>
     dplyr::rename_with(tolower)
   if (is.null(url)) {
     return(list(title = group, text = c(prose, "", md(table)), widget = NULL))

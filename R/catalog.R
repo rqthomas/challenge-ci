@@ -157,8 +157,9 @@ catalog_variables <- function(cfg, metadata = read_variable_metadata(cfg)) {
   missing_names <- paste(missing$variable, missing$duration)
   if (nrow(missing) > 0) {
     cli::cli_warn(c(
-      "The target metadata sheet has no row for {.val {missing_names}}.",
-      "i" = "Their catalog names use the variable name instead."
+      "No `long_name` for {.val {missing_names}}.",
+      "i" = paste("Set it in the variable's `group_vars` entry in the config (or add a row to the",
+                  "target metadata sheet). The catalog name uses the variable name instead.")
     ))
   }
   vars |>

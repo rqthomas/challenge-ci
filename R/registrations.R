@@ -1,8 +1,8 @@
-# Model registrations and variable descriptions, read from the challenge's
-# Google Sheets, and the model metadata JSON built from the registrations.
-#
-# Both sheets are public, so they are read as CSV exports: no Google login and
-# no googlesheets4/gsheet dependency.
+# Model registrations and variable descriptions, and the model metadata JSON
+# built from the registrations. The variables' descriptions come from the config
+# (`group_vars`), and the models' from the repositories' challenge-model.yaml; a
+# challenge may also keep either in a Google Sheet. The sheets are public, so they
+# are read as CSV exports: no Google login and no googlesheets4/gsheet dependency.
 
 #' Read a public Google Sheet
 #'
@@ -229,15 +229,67 @@ merge_github_models <- function(sheet_models, github_models, cfg) {
 
 #' Long names and descriptions of the challenge's variables
 #'
-#' Reads the target metadata sheet (`target_metadata_gsheet`). The sheet has
-#' one row per variable and duration.
+#' The challenge's variables with what the dashboard and the catalog say about
+#' each. They come from the config: the `group_vars` entry of each variable in
+#' its target group gives `long_name`, `description` and `latency` (a text such
+#' as `"~ 3 days"`, the time between an observation and its appearance in the
+#' targets), and the horizon is its `max_horizon`. A challenge needs no
+#' spreadsheet. If `target_metadata_gsheet` is set, a Google Sheet of the same
+#' (one row per variable and duration) fills in what the config leaves out; the
+#' config wins where both say something.
 #'
 #' @inheritParams config_get
-#' @return A tibble with columns `variable`, `duration`, `long_name` and
-#'   `description`, plus the sheet's other columns (such as horizon and
-#'   latency), one row per variable and duration.
+#' @return A tibble with one row per variable and duration and columns
+#'   `variable`, `duration`, `long_name`, `description`, `horizon` and
+#'   `latency` (text, `NA` where nothing says), plus any other columns of the
+#'   sheet (such as `class`).
 #' @export
 read_variable_metadata <- function(cfg) {
+  configured <- config_variable_metadata(cfg)
+  if (is.null(cfg$target_metadata_gsheet)) return(configured)
+  sheet <- sheet_variable_metadata(cfg)
+  columns <- c("long_name", "description", "horizon", "latency")
+  for (column in setdiff(columns, names(sheet))) sheet[[column]] <- NA_character_
+  merged <- dplyr::full_join(configured, sheet, by = c("variable", "duration"),
+                             suffix = c(".config", ".sheet"))
+  for (column in columns) {
+    merged[[column]] <- dplyr::coalesce(merged[[paste0(column, ".config")]],
+                                        merged[[paste0(column, ".sheet")]])
+  }
+  merged |>
+    dplyr::select(-dplyr::ends_with(c(".config", ".sheet"))) |>
+    dplyr::relocate(dplyr::all_of(c("long_name", "variable", "description", "duration",
+                                    "horizon", "latency")))
+}
+
+# The metadata the config gives: `long_name`, `description` and `latency` from the
+# variable's `group_vars` entry, the horizon from `max_horizon`.
+config_variable_metadata <- function(cfg) {
+  vars <- target_variables(cfg)
+  info <- function(field) {
+    purrr::map_chr(seq_len(nrow(vars)), function(i) {
+      as.character(purrr::pluck(cfg$target_groups, vars$group[i], "group_vars",
+                                vars$variable[i], field, .default = NA))
+    })
+  }
+  tibble::tibble(
+    long_name = info("long_name"), variable = vars$variable, description = info("description"),
+    duration = vars$duration, horizon = horizon_text(vars$max_horizon), latency = info("latency")
+  )
+}
+
+# "30 days", "1 day", "1 year": a horizon in days as words.
+horizon_text <- function(days) {
+  years <- days > 0 & days %% 365 == 0
+  n <- ifelse(years, days / 365, days)
+  unit <- ifelse(years, "year", "day")
+  paste(n, ifelse(n == 1, unit, paste0(unit, "s")))
+}
+
+# The Google Sheet of variable descriptions (`target_metadata_gsheet`), with its
+# columns named as the config maps them (`catalog_config$variable_metadata_columns`)
+# and a `Latency` or `Horizon` column as `latency` and `horizon`.
+sheet_variable_metadata <- function(cfg) {
   columns <- c(long_name = "Variable name", variable = "\"official\" targets name",
                description = "Description", duration = "duration")
   overrides <- unlist(cfg$catalog_config$variable_metadata_columns)
@@ -250,8 +302,11 @@ read_variable_metadata <- function(cfg) {
       "i" = "Map its columns in {.field catalog_config$variable_metadata_columns}."
     ))
   }
+  sheet <- dplyr::rename(sheet, dplyr::all_of(columns))
+  for (word in c("latency", "horizon")) {
+    names(sheet)[tolower(names(sheet)) == word] <- word
+  }
   sheet |>
-    dplyr::rename(dplyr::all_of(columns)) |>
     dplyr::filter(!is.na(.data$variable)) |>
     dplyr::distinct(.data$variable, .data$duration, .keep_all = TRUE)
 }

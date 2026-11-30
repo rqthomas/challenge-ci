@@ -389,6 +389,11 @@ config_problems <- function(cfg) {
           " differs from the group's ", durations[i]
         ))
       }
+      for (field in c("long_name", "description", "latency")) {
+        if (!is.null(info[[field]]) && !rlang::is_string(info[[field]])) {
+          add("error", paste0(v_key, "$", field), "must be a single string")
+        }
+      }
       if (is.null(info$max_horizon)) {
         add("warning", v_key, "no max_horizon")
       } else if (!horizons[i] %in% unlist(info$max_horizon)) {

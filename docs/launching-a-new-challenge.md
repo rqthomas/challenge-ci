@@ -57,7 +57,7 @@ describes every key. The keys that make up a challenge:
 | Timing | copy `inst/workflows/pipeline.yaml` and remove the `schedule:` of the stage triggers it replaces (see [operations.md](operations.md#timing-one-pipeline-and-a-deadline-for-submitters)); `dashboard$settle_days` (days a forecast waits before it can be the latest; default 2) |
 | Submissions | `submissions$repos$registry` (read forecasts from contributors' git repositories, on GitHub, GitLab, Bitbucket or Codeberg, see [operations.md](operations.md#submissions-from-git-repositories)), `submissions$use_bucket: false` (repositories only), `submissions$bucket$strict_from` (the date old-format bucket files stop being accepted), `submissions$baselines_destination: forecasts_bucket` (baselines need no submissions key), `submissions$min_reference_date`, `submissions$exclude_patterns`; `submissions$known_themes_only: true` if the submissions bucket is shared with another challenge |
 | Drivers | `noaa_forecast_bucket`, `noaa_endpoint`, `noaa_forecasts` (only if you provide NOAA weather forecasts) |
-| Metadata | `model_metadata_gsheet`, `target_metadata_gsheet` (step 6) |
+| Metadata | `group_vars` (`long_name`, `description`, `latency` of each variable); `model_metadata_gsheet` and `target_metadata_gsheet` are optional (step 6) |
 | Dashboard | `dashboard` block: title, contact email, registration form, excluded models, extra pages |
 | Catalog | `catalog_config`: catalog repository and folder, titles, thumbnails, citation, bounding box |
 | Workflows | `ci`: container image, large runner (or `ubuntu-latest`), healthcheck URLs |
@@ -204,10 +204,16 @@ release it:
   and has a question naming the challenge; only rows whose answer equals your
   `project_id` are used. If your form words a question differently, map it in
   `catalog_config$registration_columns` (`?challengeci::registration_columns`).
-- **Variable sheet.** One row per variable and duration with columns
-  `Variable name` (long name), `"official" targets name` (the variable),
-  `Description` and `duration`; set `target_metadata_gsheet`. Different column
-  names go in `catalog_config$variable_metadata_columns`.
+- **Variables.** Give each variable its `long_name`, `description` and
+  `latency` (for example `"~ 3 days"`: the time between an observation and its
+  appearance in the targets) in its `group_vars` entry; the horizon is its
+  `max_horizon`. No spreadsheet is needed. (A challenge that already keeps them
+  in a Google Sheet can set `target_metadata_gsheet` instead, or as well: one
+  row per variable and duration with columns `Variable name`, `"official"
+  targets name`, `Description` and `duration`, and optionally `horizon` and
+  `Latency`; different column names go in
+  `catalog_config$variable_metadata_columns`. The config wins where both say
+  something.)
 
 ## 7. Write the targets scripts
 

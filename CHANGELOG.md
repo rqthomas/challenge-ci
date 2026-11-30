@@ -23,6 +23,14 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **A challenge needs no Google Sheet for its variables.** `read_variable_metadata()` builds
+  the variables' long names, descriptions and latencies from each variable's `group_vars` entry
+  (`long_name`, `description`, `latency`; the horizon comes from `max_horizon`), and
+  `target_metadata_gsheet` is optional: when it is set the sheet fills in what the config leaves
+  out and the config wins. The Targets page's table shows the config's `latency`. The sheet's
+  `Latency` and `Horizon` columns are now `latency` and `horizon` in the staged `variables.csv`
+  (the Targets page reads either). The warning for a variable with no long name now says to set
+  `long_name` in `group_vars`.
 - The Targets page has one time-series card per target group, with the variable chosen in it
   (buttons for up to six variables, a list for more), instead of a card per variable, so the page
   does not grow with the number of targets. A variable's file is fetched when it is first chosen.
