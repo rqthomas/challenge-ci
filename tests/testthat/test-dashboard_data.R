@@ -288,6 +288,34 @@ test_that("write_dashboard_data writes every file of the contract", {
   # The feed has the latest scored forecast date (the newest reference date with scores).
   feed <- jsonlite::read_json(file.path(out, "activity.json"))
   expect_equal(feed$events[[1]]$type, "scored")
+
+  # The forecast files offer the latest forecast and the one made `earlier_forecast_days` ago.
+  sets <- function(dir) {
+    file <- jsonlite::read_json(file.path(dir, "forecasts", "temperature_P1D__AAAA.json"))
+    rlang::set_names(file$sets, vapply(file$sets, `[[`, "", "id"))
+  }
+  cfg$dashboard$earlier_forecast_days <- 6
+  out6 <- withr::local_tempdir()
+  write_dashboard_data(
+    cfg, out6, now, inputs = list(P1D = list(summaries = lazy_table(summaries), scores = lazy_table(scores)),
+                                  P1W = list(summaries = NULL, scores = NULL)),
+    observations = obs, registered = registered, stats = list(n_forecasts = 1),
+    variables = dashboard_test_variables(cfg))
+  offered <- sets(out6)
+  expect_equal(names(offered)[1:2], c("latest", "earlier"))
+  expect_equal(offered$earlier$days, 6)
+  expect_equal(offered$earlier$reference, "2024-06-24T00:00:00Z")      # six days before 30 June
+  expect_setequal(names(offered$earlier$models), c("climatology", "a", "c"))
+  # Nothing was forecast 40 days ago: only the other forecasts.
+  cfg$dashboard$earlier_forecast_days <- 40
+  out40 <- withr::local_tempdir()
+  write_dashboard_data(
+    cfg, out40, now, inputs = list(P1D = list(summaries = lazy_table(summaries), scores = lazy_table(scores)),
+                                   P1W = list(summaries = NULL, scores = NULL)),
+    observations = obs, registered = registered, stats = list(n_forecasts = 1),
+    variables = dashboard_test_variables(cfg))
+  expect_false("earlier" %in% names(sets(out40)))
+  expect_true("latest" %in% names(sets(out40)))
 })
 
 test_that("submission results are staged per model with a lookup index", {

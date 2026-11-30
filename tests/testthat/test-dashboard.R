@@ -280,3 +280,92 @@ test_that("the citations reach meta.json, and must be strings", {
     expect_match(errors(bad), "list of strings", info = deparse(bad))
   }
 })
+
+earlier_summaries <- function() {
+  one <- function(model, reference, variable = "temperature") {
+    tibble::tibble(model_id = model, site_id = "fcre", variable = variable,
+                   reference_datetime = utc(reference),
+                   datetime = utc(reference) + 86400 * 1:3,
+                   mean = 1, `quantile02.5` = 0, `quantile97.5` = 2)
+  }
+  dplyr::bind_rows(
+    one("a", "2024-05-31"), one("b", "2024-05-31"),     # 30 days before 30 June
+    one("a", "2024-06-27"), one("b", "2024-06-28"),     # the latest and the one before
+    one("a", "2024-05-30", "oxygen"))                   # oxygen: a day too early
+}
+
+test_that("earlier_forecasts() takes what each variable made exactly `days` ago", {
+  sites <- tibble::tibble(variable = c("temperature", "oxygen"), site_id = "fcre")
+  now <- utc("2024-06-30") + 3600 * 15
+  out <- earlier_forecasts(earlier_summaries(), sites, now, c(temperature = 30, oxygen = 30))
+  # Temperature: every model that forecast on 31 May, and only that day. Oxygen: nothing then.
+  expect_equal(sort(unique(out$model_id)), c("a", "b"))
+  expect_equal(unique(out$variable), "temperature")
+  expect_equal(unique(out$reference_datetime), utc("2024-05-31"))
+  expect_true(all(out$datetime > out$reference_datetime))
+  # Each variable has its own number of days.
+  mixed <- earlier_forecasts(earlier_summaries(), sites, now, c(temperature = 3, oxygen = 31))
+  expect_equal(mixed$reference_datetime[mixed$variable == "temperature"] |> unique(),
+               utc("2024-06-27"))
+  expect_equal(mixed$reference_datetime[mixed$variable == "oxygen"] |> unique(), utc("2024-05-30"))
+  # No forecast from that day: an empty table with the right columns.
+  none <- earlier_forecasts(earlier_summaries(), sites, now, c(temperature = 10, oxygen = 10))
+  expect_equal(nrow(none), 0)
+  expect_named(none, summary_columns)
+  # A lazy duckdb table gives the same.
+  conn <- local_duckdb()
+  lazy <- dplyr::copy_to(conn, earlier_summaries(), "summaries", overwrite = TRUE)
+  expect_equal(nrow(earlier_forecasts(lazy, sites, now, c(temperature = 30, oxygen = 30))), nrow(out))
+})
+
+test_that("the earlier forecast defaults to each variable's max horizon", {
+  variables <- data.frame(variable = c("temperature", "oxygen"), max_horizon = c(30, 35))
+  expect_equal(earlier_forecast_days(list(), variables), c(temperature = 30, oxygen = 35))
+  expect_equal(earlier_forecast_days(list(dashboard = list(earlier_forecast_days = 14)), variables),
+               c(temperature = 14, oxygen = 14))
+  cfg <- test_config()
+  errors <- function(x) {
+    cfg$dashboard$earlier_forecast_days <- x
+    p <- config_problems(cfg)
+    p$message[p$severity == "error" & p$key == "dashboard$earlier_forecast_days"]
+  }
+  for (ok in list(NULL, 1, 30, 365)) expect_length(errors(ok), 0)
+  for (bad in list(0, -3, 2.5, "30", c(7, 30), NA, 4000)) {
+    expect_match(errors(bad), "whole number of days", info = deparse(bad))
+  }
+})
+
+test_that("the forecast file offers the earlier forecast, unless it is not there or is the latest", {
+  variable_row <- tibble::tibble(id = "temperature_P1D", variable = "temperature",
+                                 duration = "P1D", max_horizon = 30)
+  now <- utc("2024-06-30") + 3600 * 15
+  sites <- tibble::tibble(variable = "temperature", site_id = "fcre")
+  summaries <- earlier_summaries()
+  latest <- latest_forecasts(summaries, sites, now, 2)
+  earlier <- earlier_forecasts(summaries, sites, now, c(temperature = 30))
+  observations <- tibble::tibble(site_id = "fcre", variable = "temperature", duration = "P1D",
+                                 datetime = utc("2024-06-01") + 86400 * 0:20, observation = 5)
+  ids <- function(file) vapply(file$sets, `[[`, "", "id")
+
+  file <- forecast_json(variable_row, "fcre", latest, empty_dashboard_table("analysis"),
+                        observations, now, earlier = earlier, earlier_days = 30)
+  expect_equal(ids(file), c("latest", "earlier"))
+  made <- file$sets[[2]]
+  expect_equal(made$days, 30)
+  expect_equal(made$reference, "2024-05-31T00:00:00Z")
+  expect_setequal(names(made$models), c("a", "b"))
+  # Without a forecast from that day, only the latest.
+  nothing <- earlier_forecasts(summaries, sites, now, c(temperature = 10))
+  expect_equal(ids(forecast_json(variable_row, "fcre", latest, empty_dashboard_table("analysis"),
+                                 observations, now, earlier = nothing, earlier_days = 10)), "latest")
+  # The earlier forecast replaces the scored one when it is the same, and is dropped when it is
+  # the latest.
+  scored <- dplyr::mutate(dplyr::filter(summaries, reference_datetime == utc("2024-05-31")),
+                          observation = 1)
+  both <- forecast_json(variable_row, "fcre", latest, scored, observations, now,
+                        earlier = earlier, earlier_days = 30)
+  expect_equal(ids(both), c("latest", "earlier"))
+  same <- earlier_forecasts(summaries, sites, now, c(temperature = 2))   # 28 June = the latest
+  expect_equal(ids(forecast_json(variable_row, "fcre", latest, empty_dashboard_table("analysis"),
+                                 observations, now, earlier = same, earlier_days = 3)), "latest")
+})

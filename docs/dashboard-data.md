@@ -103,12 +103,17 @@ models   { <model_id>: {
 
 ```text
 schema, variable, site_id, updated
-obs   {t[], v[]}            observations at the site, the last 120 days (full ISO times)
-sets[] {id, reference, models {<model_id>: {d[], m[], l[], u[]}}}
+obs   {t[], v[]}            observations at the site, the last 120 days, or as far back as the
+                            earlier forecast and its horizon need (full ISO times)
+sets[] {id, reference, days?, models {<model_id>: {d[], m[], l[], u[]}}}
 ```
 
 `id` is `latest` (the newest forecast made at least `settle_days` days ago,
-two by default, so most models have submitted) or `scored` (the newest one that is a lookback old
+two by default, so most models have submitted), `earlier` (the forecast every model
+made exactly `days` days before the date of the update, `dashboard$earlier_forecast_days`, by
+default the variable's `max_horizon`, so its whole horizon can be compared with what was
+observed; left out when no forecast was made that day or it is the latest one; it replaces
+`scored` when it is the same forecast) or `scored` (the newest one that is a lookback old
 enough to have observations: 30 days, or a year for weekly variables). `d` is
 days after `reference`, `m` the mean, and `l`, `u` the 95% interval. Long
 forecasts are thinned to at most 400 points. Numbers are rounded to 4

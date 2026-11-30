@@ -223,6 +223,9 @@ write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, regist
     duration_sites <- dplyr::filter(sites, .data$duration == !!duration)
     latest <- if (is.null(summaries)) empty_dashboard_table("forecasts") else
       latest_forecasts(summaries, duration_sites, now, settings$settle_days)
+    ago <- earlier_forecast_days(cfg, vars)
+    earlier <- if (is.null(summaries)) empty_dashboard_table("forecasts") else
+      earlier_forecasts(summaries, duration_sites, now, ago)
     scored <- if (is.null(scores)) empty_dashboard_table("analysis") else
       scored_forecasts(scores, duration_sites, now, lookback)
     cells <- NULL
@@ -253,7 +256,8 @@ write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, regist
                            file.path(out_dir, "targets", paste0(v$id, ".json")))
       mine <- sites$variable == v$variable & sites$duration == v$duration
       for (site in unique(sites$site_id[mine])) {
-        forecasts <- forecast_json(v, site, latest, scored, observations, now)
+        forecasts <- forecast_json(v, site, latest, scored, observations, now,
+                                   earlier = earlier, earlier_days = ago[[v$variable]])
         file <- paste0(v$id, "__", dashboard_slug(site), ".json")
         write_dashboard_json(forecasts, file.path(out_dir, "forecasts", file))
       }
@@ -317,6 +321,58 @@ latest_forecasts <- function(summaries, sites, now, settle_days = 2) {
     dplyr::select(dplyr::all_of(summary_columns)) |>
     dplyr::collect() |>
     dplyr::semi_join(sites, by = c("variable", "site_id"))
+}
+
+# The forecast each variable made `days` days ago, at the plot sites: the one whose
+# reference date is `days` days before the date of `now` (UTC), from every model that made
+# one then. `days` is named by variable. A variable with no forecast from that day has none
+# here (the explorer then offers only its other forecasts).
+earlier_forecasts <- function(summaries, sites, now, days) {
+  days <- days[names(days) %in% unique(sites$variable)]
+  wanted <- tibble::tibble(variable = names(days),
+                           date = as.Date(now, tz = "UTC") - as.numeric(days))
+  made <- summaries |>
+    dplyr::filter(.data$variable %in% !!wanted$variable) |>
+    dplyr::distinct(.data$variable, .data$reference_datetime) |>
+    dplyr::collect() |>
+    dplyr::mutate(date = as.Date(.data$reference_datetime, tz = "UTC"))
+  refs <- dplyr::inner_join(made, wanted, by = c("variable", "date")) |>
+    dplyr::select("variable", "reference_datetime")
+  if (nrow(refs) == 0) return(empty_dashboard_table("forecasts"))
+  summaries |>
+    dplyr::filter(.data$site_id %in% !!unique(sites$site_id),
+                  .data$variable %in% !!unique(refs$variable),
+                  .data$reference_datetime %in% !!unique(refs$reference_datetime),
+                  .data$datetime > .data$reference_datetime) |>
+    dplyr::select(dplyr::all_of(summary_columns)) |>
+    dplyr::collect() |>
+    dplyr::semi_join(refs, by = c("variable", "reference_datetime")) |>
+    dplyr::semi_join(sites, by = c("variable", "site_id"))
+}
+
+#' How long ago the explorer's earlier forecast was made
+#'
+#' The forecast explorer offers, besides the latest forecast, the forecast made
+#' this many days ago, so that a forecast can be compared with what was observed
+#' over its whole horizon. `dashboard$earlier_forecast_days` sets it for every
+#' variable; not set, it is each variable's `max_horizon`.
+#'
+#' @inheritParams config_get
+#' @param variables The variables' table: a data frame with `variable` and `max_horizon`.
+#' @return A numeric vector of days, named by variable.
+#' @export
+#' @examples
+#' variables <- data.frame(variable = c("temperature", "oxygen"), max_horizon = c(30, 35))
+#' earlier_forecast_days(list(), variables)
+#' earlier_forecast_days(list(dashboard = list(earlier_forecast_days = 14)), variables)
+earlier_forecast_days <- function(cfg, variables) {
+  set <- cfg[["dashboard"]]$earlier_forecast_days
+  days <- if (is.null(set)) {
+    as.numeric(variables$max_horizon)
+  } else {
+    rep(as.numeric(set), nrow(variables))
+  }
+  rlang::set_names(days, variables$variable)
 }
 
 # For each variable, the latest forecast made at least `lookback` days ago

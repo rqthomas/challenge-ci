@@ -23,6 +23,11 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- The forecast explorer offers the forecast made some days ago besides the latest one, so a
+  forecast can be compared with what was observed over its whole horizon. New key
+  `dashboard$earlier_forecast_days` (default: each variable's `max_horizon`); a variable with no
+  forecast from that day has only its other forecasts. The forecast files have an `earlier` set
+  (with `days`), which replaces `scored` when it is the same forecast.
 - New key `dashboard$citations`: a list of further references to cite, one string each. The home
   page's citation section and the Data page show them after `catalog_config$citation_text` (web
   addresses become links); `meta.json` has them as `challenge.citations` (`citation` is still

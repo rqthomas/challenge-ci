@@ -264,6 +264,11 @@ config_problems <- function(cfg) {
                               settle >= 0 && settle <= 30 && settle == round(settle))) {
     add("error", "dashboard$settle_days", "must be a whole number of days from 0 to 30")
   }
+  ago <- cfg$dashboard$earlier_forecast_days
+  if (!is.null(ago) && !(is.numeric(ago) && length(ago) == 1 && !is.na(ago) &&
+                           ago >= 1 && ago <= 3650 && ago == round(ago))) {
+    add("error", "dashboard$earlier_forecast_days", "must be a whole number of days from 1 to 3650")
+  }
   citations <- cfg$dashboard$citations
   if (!is.null(citations) &&
         !(all(vapply(citations, rlang::is_string, logical(1))) && !anyNA(unlist(citations)))) {

@@ -281,16 +281,32 @@ forecast_set <- function(df, id) {
 }
 
 # The forecast file of one variable and site (see docs/dashboard-data.md).
-forecast_json <- function(variable_row, site_id, latest, scored, observations, now) {
+forecast_json <- function(variable_row, site_id, latest, scored, observations, now,
+                          earlier = NULL, earlier_days = NA) {
   variable <- variable_row$variable
   rows <- function(df) dplyr::filter(df, .data$variable == !!variable, .data$site_id == !!site_id)
-  recent <- as.Date(now) - 120
+  # The observations reach back over the earlier forecast and its whole horizon.
+  reach <- if (is.na(earlier_days)) 0 else earlier_days + (variable_row$max_horizon %||% 0) + 30
+  recent <- as.Date(now) - max(120, reach)
   obs <- rows(observations) |>
     dplyr::filter(as.Date(.data$datetime) >= recent) |>
     dplyr::arrange(.data$datetime)
   if ("duration" %in% names(obs)) obs <- dplyr::filter(obs, .data$duration == variable_row$duration)
   sets <- purrr::compact(list(forecast_set(rows(latest), "latest"),
                               forecast_set(rows(scored), "scored")))
+  # The forecast from `earlier_days` ago, when there is one that is not already offered (for a
+  # daily variable the scored forecast is usually that very forecast, which the earlier one,
+  # with all of its models, replaces).
+  if (!is.null(earlier)) {
+    made <- forecast_set(rows(earlier), "earlier")
+    latest_reference <- purrr::map_chr(purrr::keep(sets, \(s) s$id == "latest"), "reference")
+    if (!is.null(made) && !made$reference %in% latest_reference) {
+      made$days <- earlier_days
+      sets <- purrr::keep(sets, \(s) s$id == "latest" || s$reference != made$reference)
+      sets <- c(sets, list(made))
+    }
+  }
+  sets <- sets[order(match(purrr::map_chr(sets, "id"), c("latest", "earlier", "scored")))]
   list(schema = dashboard_data_schema, variable = variable_row$id, site_id = site_id,
        obs = list(t = jarr(format_utc(obs$datetime)), v = jarr(obs$observation, 5)),
        sets = sets, updated = format_utc(now))

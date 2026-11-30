@@ -11,6 +11,14 @@ import { dayYear, num, MS_DAY, skill } from '../fmt.js';
 
 const MAX_SELECTED = SERIES_COLORS.length;
 
+// The chip of a forecast: the latest, the one made some days ago (`days` is from the
+// configuration), or the latest one scored.
+function setLabel(set) {
+  if (set.id === 'latest') return 'Latest';
+  if (set.id === 'earlier') return `${set.days} ${set.days === 1 ? 'day' : 'days'} ago`;
+  return 'Scored';
+}
+
 export function init() {
   boot(async (root, meta) => {
     const saved = readState();
@@ -97,7 +105,7 @@ export function init() {
         h('span', { class: 'field-label', style: 'margin-top:18px' }, 'Forecast'),
         chips(sets.map((s) => ({
           value: s.id,
-          label: `${s.id === 'latest' ? 'Latest' : 'Scored'}, ${dayYear(Date.parse(s.reference))}`,
+          label: `${setLabel(s)}, ${dayYear(Date.parse(s.reference))}`,
         })), state.set, (s) => { state.set = s; state.selected = null; refresh(); }),
         h('span', { class: 'field-label', style: 'margin-top:18px' }, `Models (up to ${MAX_SELECTED})`),
         count > 12 ? h('input', {
@@ -145,7 +153,7 @@ export function init() {
           h('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:6px' },
             h('div', null, h('div', { style: 'font-weight:600;font-size:17px' }, `${variableLabel(variable)} at ${state.site}`),
               h('div', { class: 'small muted' }, `Forecast made ${dayYear(reference)} · median with 95% interval`)),
-            h('div', { class: 'small muted', style: 'align-self:flex-end' }, set.id === 'scored' ? 'Observations since the forecast are shown' : 'Observations up to the forecast')),
+            h('div', { class: 'small muted', style: 'align-self:flex-end' }, set.id === 'latest' ? 'Observations up to the forecast' : 'Observations since the forecast are shown')),
           series.length
             ? forecastChart({ series, obs, reference, cursor: day, label: `Forecasts of ${variableLabel(variable)} at ${state.site}` })
             : empty('Switch on a model to see its forecast.'),
