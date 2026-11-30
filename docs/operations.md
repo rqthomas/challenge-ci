@@ -171,12 +171,12 @@ check the model description in `challenge-model.yaml`, delete forecast files the
 processed, read the challenge's targets, and read the NOAA GEFS weather a model is driven by
 (`challenge weather`, from dynamical.org, the `[weather]` extra: it needs Python 3.11 or newer and is kept out
 of the base install). They are the same for every submitting repository and
-every challenge, so they are a Python package here (`python/`, `challenge-tools`), not scripts copied
+every challenge, so they are a Python package here (`tools/python/`, `challenge-tools`), not scripts copied
 into each repository. A repository installs it once and runs the `challenge` command from its top
 folder, where `challenge.yaml` names the challenge:
 
 ```sh
-pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@v0.2.0#subdirectory=python"
+pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@v0.2.0#subdirectory=tools/python"
 challenge check-forecast forecasts/file.csv.gz    # the columns, the dates, the rows the challenge keeps
 challenge check-model                             # against the challenge's own questions
 challenge cleanup --dry-run                       # delete what the challenge has processed
@@ -187,9 +187,16 @@ its dashboard (`data/model_questions.json`), so one version serves every challen
 `_check-submission.yaml` reusable workflow runs the checks on every push and pull request of a
 submitting repository (the example submission's `.github/workflows/check.yml` calls it), and fails the run
 on a problem, not a warning. A release stamps the package version and rewrites `@main` in that workflow to the
-release tag, as for the engine's other workflows. The package's tests (`pytest python`) run in
+release tag, as for the engine's other workflows. The package's tests (`pytest tools/python`) run in
 `python-tests.yaml`; its default model questions are a copy of `inst/extdata/model_questions.yaml`, which the
 R tests check.
+
+R users have the same tools as an R package, `challengetools` (`tools/r/`):
+`remotes::install_github("rqthomas/challenge-ci", subdir = "tools/r")`. It reads `challenge.yaml`, the
+challenge's addresses and the targets itself, and runs the Python package for the checks, the clean-up and the
+weather, so there is one copy of those rules. `tools/fixtures/settings_cases.yaml` holds cases that both
+packages and the engine are tested against, so they find the same addresses; `r-tools-tests.yaml` runs
+`R CMD check` on the package, and a release stamps its version.
 
 ## Upgrading the engine
 

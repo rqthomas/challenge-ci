@@ -6,13 +6,16 @@ read the challenge's own rules (its configuration, and the questions and sites i
 version works with any of them.
 
 ```sh
-pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=python"
-# pin a release instead of main: ...challenge-ci@v0.2.0#subdirectory=python
+pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=tools/python"
+# pin a release instead of main: ...challenge-ci@v0.2.0#subdirectory=tools/python
 ```
 
 `[s3]` adds boto3, to read a private bucket with a key; `[parquet]` adds pyarrow, to read the targets
 when they are a parquet file; `[weather]` adds what the NOAA GEFS weather reader needs (icechunk, xarray,
 zarr 3, pystac), which needs Python 3.11 or newer. The tools themselves run on Python 3.10 or newer.
+
+R users: the R package [challengetools](../r/README.md) reads the settings and targets itself and runs these
+commands for the checks, the clean-up and the weather.
 
 Run from the repository's top folder, which has `challenge.yaml`:
 
@@ -37,8 +40,8 @@ submission's `forecast.R` does).
 ## Development
 
 ```sh
-pip install -e "python[test]"
-pytest python
+pip install -e "tools/python[test]"
+pytest tools/python
 ```
 
 `src/challenge_tools/data/model_questions.yaml` is a copy of the engine's `inst/extdata/model_questions.yaml`

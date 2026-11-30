@@ -1,4 +1,4 @@
-# Tests of the challenge-tools package (python/) on pull requests and pushes that touch it, on the
+# Tests of the challenge-tools package (tools/python/) on pull requests and pushes that touch it, on the
 # oldest Python the package supports (3.10) and a current one. (The runner image offers 3.10 and
 # newer; 3.9 is no longer built for it.)
 name: python-tests
@@ -6,12 +6,14 @@ name: python-tests
 on:
   pull_request:
     paths:
-      - 'python/**'
+      - 'tools/python/**'
+      - 'tools/fixtures/**'
       - 'inst/extdata/model_questions.yaml'
   push:
     branches: main
     paths:
-      - 'python/**'
+      - 'tools/python/**'
+      - 'tools/fixtures/**'
       - 'inst/extdata/model_questions.yaml'
 
 jobs:
@@ -29,5 +31,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # The weather extra only installs on Python 3.11 or newer; its tests skip without xarray.
-      - run: pip install "./python[test,s3,parquet,weather]"
-      - run: pytest python
+      - run: pip install "./tools/python[test,s3,parquet,weather]"
+      - run: pytest tools/python

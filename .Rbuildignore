@@ -21,4 +21,4 @@
 ^AGENTS\.md$
 ^\.dockerignore$
 ^CHANGELOG\.md$
-^python$
+^tools$

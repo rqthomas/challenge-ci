@@ -1,6 +1,6 @@
 # Check a submitting repository: the model description in challenge-model.yaml, and the forecast
 # files that a push or pull request added or changed, with the tools of the challenge-tools package
-# (python/ in this repository). Writes nothing and needs no secrets.
+# (tools/python/ in this repository). Writes nothing and needs no secrets.
 #
 # Reusable: a submitting repository calls it from a short trigger workflow (see the example
 # submission's .github/workflows/check.yml), on pushes and pull requests that touch
@@ -43,7 +43,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install the tools
-        run: pip install "challenge-tools[parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=python"
+        run: pip install "challenge-tools[parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=tools/python"
 
       - name: Check the model description
         if: ${{ inputs.check_model }}
