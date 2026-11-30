@@ -39,6 +39,7 @@ the stages that read it today. A stage is one of the workflows (`submissions`,
 | `citations` | | How to cite the challenge and what it is built on: a list, one formatted reference per entry (`- "Thomas, R.Q. and C. Boettiger. 2026. ... https://doi.org/10.1002/ecs2.70682."`). The dashboard shows them on the home page (a "Citations" section) and on the Data page, with web addresses as links. The catalog takes the DOI of the first (the first `doi.org` address in it) as the catalog's DOI and `cite-as` link, and lists every citation that has a DOI as a publication. The check of the config's addresses requests the addresses in them. This is the one place to give citations; the older `catalog_config$citation_text` and `dashboard$citations` are still read, after it. | catalog, dashboard |
 | `host_url`, `host_name` | | The organisation hosting the challenge: its address and its name. The catalog lists it as the host of every model. (Before, `catalog_config$host_url` and `host_name`, which are still read.) | catalog |
 | `challenge_url` | | Public dashboard URL. Quarto builds the sitemap from it; the catalog links to it for models registered without a code link. | catalog, dashboard |
+| `model_questions` | | Adjusts the questions a model description answers (the keys of a model in `challenge-model.yaml` after `model_id` and `path`). The defaults are the EFI registration questions (`inst/extdata/model_questions.yaml`, `?challengeci::default_model_questions`): `model_type`, `dynamic`, `has_parameters`, the sources of uncertainty and the rest, with their valid answers and how to choose. Map a key to what to change: `question` (the text), `answers` (the valid answers, **quoted**, since YAML reads a bare `No` as false; omit for free text), `strict` (a wrong answer is an error when a repository registers, not only a warning; default true for a question with answers), `required` (a missing answer is reported and recorded as Unknown) and `help` (how to choose). A key that is not an EFI question is a question of the challenge's own, shown on the model's page. The metadata record is still built from the EFI answers. A wrong answer is an error only when a repository registers; when one is read later it is a warning in the model's published results, so a model registered with other wording keeps submitting. The Instructions page shows the questions as a table and the dashboard publishes them as `data/model_questions.json`, which the example submission's check reads. | catalog, dashboard, submissions |
 | `example_model_id` | | Text that marks test models, default `example`. Models registered through the form whose id contains it get no catalog entry or metadata record. (A model described in a repository's `challenge-model.yaml` is always kept.) | catalog |
 
 ## Storage
@@ -194,7 +195,7 @@ Aquatics:
 
 | Key | Description | Used by |
 |---|---|---|
-| `model_metadata_gsheet` | Google Sheet of model registrations (form responses). Must be readable by anyone with the link; it is read as a CSV export. Only rows for this `project_id` are used, one per `model_id`. | catalog |
+| `model_metadata_gsheet` | Optional: only for a challenge that takes registrations through a Google Form; a challenge that reads git repositories needs no sheet. Google Sheet of model registrations (form responses). Must be readable by anyone with the link; it is read as a CSV export. Only rows for this `project_id` are used, one per `model_id`. | catalog |
 | `target_metadata_gsheet` | Optional. A Google Sheet of variable long names, descriptions, horizons and latencies, one row per variable and duration, read the same way. The config's `group_vars` (`long_name`, `description`, `latency`; the horizon is `max_horizon`) is enough on its own and wins where both say something; the sheet fills in what the config leaves out. | catalog |
 
 ## GitHub Actions (`ci`)
@@ -217,7 +218,7 @@ These settings drive the dashboard (`?render_dashboard`). All are optional.
 | `dashboard$title` | Site title. Defaults to `challenge_long_name`. |
 | `dashboard$tagline` | The sentence under the home page's heading. A generic one is used if unset. |
 | `dashboard$contact_email` | Contact address shown on the home and participation pages. |
-| `dashboard$registration_form_url` | Model registration form linked from the instructions, when the challenge does not read GitHub repositories. |
+| `dashboard$registration_form_url` | Optional. Model registration form linked from the instructions, for a challenge that does not read git repositories; a challenge that does needs none. |
 | `dashboard$citations` | Older name for further entries of `citations` (below), still read, after `citations`. Prefer `citations`. | dashboard |
 | `dashboard$example_submission_repo` | A GitHub repository (`owner/name`) with a working example submission. The participation page shows how to start from it when the challenge reads GitHub repositories. |
 | `dashboard$key_request_url` | Where a participant asks for a read-only key when `public_read` is `false`: an issue form, a web form or a `mailto:` link. Defaults to a mail to `contact_email`. |

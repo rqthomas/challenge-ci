@@ -131,7 +131,7 @@ check_registration <- function(cfg, repo, location = "repo") {
   }
   registry <- read_forecast_repos(cfg)
 
-  reg <- tryCatch(fetch_registration(cfg, repo), error = function(e) {
+  reg <- tryCatch(fetch_registration(cfg, repo, strict = TRUE), error = function(e) {
     list(invalid = list(reason = paste("could not read the repository:", conditionMessage(e))))
   })
   if (!is.null(reg$invalid)) {

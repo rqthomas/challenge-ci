@@ -23,6 +23,29 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **The model description questions are the challenge's to adjust, and are checked.** New config
+  `model_questions` changes the EFI questions (their text, valid `answers`, `strict`, `required`,
+  `help`) or adds questions of the challenge's own (shown on the model page); the defaults are in
+  `inst/extdata/model_questions.yaml` (`default_model_questions()`, `model_questions()`). A repository's
+  answers are checked against them (`model_answer_problems()`): when it registers, a wrong answer to a
+  strict question refuses the registration, naming the valid answers; everything else, and every
+  problem when a registered repository is read, is a warning (in the model's published results), so
+  existing models keep working. The dashboard publishes the questions as `data/model_questions.json`
+  and the Instructions page shows them as a table (and no longer links a registration form the
+  challenge does not have). `parse_challenge_model()` has a `strict` argument.
+- **A model's public contact is the repository owner's user name.** For a model described in a
+  git repository, the model page and the catalog name the owner's user name (`alice` for
+  `github.com/alice/forecasts`, linked to `https://github.com/alice`), which the public repository
+  shows anyway, whether or not the submitter allowed their own name and email to be listed
+  (`public_contact`). The submitter's name (`contact_name`) is still shown only when `public_contact`
+  is yes, then as well as the user name; without a `contact_name` the user name stands in for it.
+  Models with no repository (registered through the form, baselines) are unchanged. The model file
+  has `contact_username` and `contact_url`; the catalog item's producer is the name, else the user
+  name, else the challenge. New `repo_username()` and `repo_profile_url()`.
+- The example challenge (challenge-template) no longer sets `model_metadata_gsheet`,
+  `example_model_id` or `dashboard$registration_form_url`: a challenge that reads git repositories
+  needs none of them. They remain, optional, for challenges that take registrations through a form,
+  and the docs say so.
 - **Stricter model id checks at registration.** The registration bot also refuses an id that is one
   of the challenge's baselines, and one that only looks like another repository's (ids are compared
   without regard to case, `_`, `.` and `-`), naming the other; an id that already has forecasts

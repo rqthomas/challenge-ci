@@ -4,12 +4,15 @@
 \alias{parse_challenge_model}
 \title{Read a repository's challenge-model.yaml}
 \usage{
-parse_challenge_model(text, cfg)
+parse_challenge_model(text, cfg, strict = FALSE)
 }
 \arguments{
 \item{text}{The file's contents.}
 
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
+
+\item{strict}{Make a wrong answer to a strict question an error, as when a repository
+registers (see \code{\link[=model_questions]{model_questions()}}); otherwise it is a warning.}
 }
 \value{
 A list with \code{models} (a tibble with \code{model_id}, \code{path} (a folder,

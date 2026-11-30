@@ -319,7 +319,7 @@ model_answer_columns <- c("dynamic", "ic_uncertainty", "has_parameters", "parame
 
 # The file of one model (see docs/dashboard-data.md): its registration, and the
 # variables it has scores for.
-model_json <- function(model_id, registered, variable_ids) {
+model_json <- function(model_id, registered, variable_ids, own = list()) {
   row <- registered[registered$model_id == model_id, ]
   row <- if (nrow(row) > 0) row[1, ] else NULL
   value <- function(col) {
@@ -327,8 +327,13 @@ model_json <- function(model_id, registered, variable_ids) {
     v <- row[[col]]
     if (is.na(v) || !nzchar(v)) NULL else as.character(v)
   }
-  answers <- purrr::map(rlang::set_names(model_answer_columns), value) |> purrr::compact()
+  # `own`: the challenge's own questions (key = question text), shown beside the EFI ones.
+  answer_keys <- c(model_answer_columns, names(own))
+  answers <- purrr::map(rlang::set_names(answer_keys), value) |> purrr::compact()
   public <- identical(tolower(value("public_contact") %||% ""), "yes")
+  # A model described in a repository has the repository owner's user name, which is public
+  # whatever the submitter chose about their name and email.
+  username <- repo_username(value("repo") %||% NA_character_)
   purrr::compact(list(
     schema = dashboard_data_schema,
     model_id = model_id,
@@ -339,7 +344,10 @@ model_json <- function(model_id, registered, variable_ids) {
     model_type = if (!is.null(row)) model_type_label(row$model_type) else "Not described",
     code_url = value("code_url"),
     contact_name = if (public) value("contact_name"),
+    contact_username = if (!is.na(username)) username,
+    contact_url = if (!is.na(username)) repo_profile_url(value("repo")),
     answers = if (length(answers) > 0) answers,
+    labels = if (length(own) > 0) as.list(own),
     variables = as.list(variable_ids)
   ))
 }

@@ -521,6 +521,27 @@ question the file leaves out; a model only in a file needs no form, so the
 registration sheet (`model_metadata_gsheet`) may be left out of the config
 altogether. Edits to the file reach the catalog at its next run.
 
+**The answers are checked.** The keys after `model_id` and `path` answer the
+challenge's model questions (`model_questions`, the EFI ones by default; the
+Instructions page lists them and `data/model_questions.json` publishes them). When
+a repository registers, a wrong answer to a strict question (`dynamic: maybe`, an
+answer that is not one of the valid ones) refuses the registration with the valid
+answers named; a model type outside the usual categories, a question left out
+(recorded as Unknown) and answers that contradict each other (no parameters but
+parameter uncertainty) are warnings. When a registered repository is read later,
+every problem is a warning in the model's published results, so a model that
+registered with other wording keeps submitting. The example submission's
+`check_model.py` runs the same checks before a push, from the published rules.
+
+**Who is named as the contact.** A submitter's own name and email are listed only when
+the file says `public_contact: yes` (then `contact_name` is shown). The owner of a
+public repository is public anyway, so a model described in a repository always
+names the owner's user name, such as `alice` for `github.com/alice/forecasts`, linked
+to their page: "Submitted by alice" on the model page, and as the producer of the
+model's catalog item. If `public_contact` is yes and there is no `contact_name`, the
+user name stands in for it. A model with no repository (registered through the form,
+a baseline) is unchanged.
+
 **A model id belongs to one repository.** If two registered repositories list the
 same `model_id`, the first one in the registry keeps it (for submissions and for
 metadata) and the other is told so in its published results. The challenge's own

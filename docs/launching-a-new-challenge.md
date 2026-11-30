@@ -198,12 +198,16 @@ release it:
 
 ## 6. Set up registration and variable metadata
 
-- **Registration form.** Participants register models with a Google Form whose
-  responses go to a sheet readable by anyone with the link; set
-  `model_metadata_gsheet` to it. The EFI form is shared by several challenges
-  and has a question naming the challenge; only rows whose answer equals your
-  `project_id` are used. If your form words a question differently, map it in
-  `catalog_config$registration_columns` (`?challengeci::registration_columns`).
+- **Registration.** A new challenge needs no form and no sheet. Participants register a
+  public git repository with a `challenge-model.yaml` (the registration issue form and
+  bot, or a row in the registry; see [operations.md](operations.md#submissions-from-git-repositories)),
+  and the models' metadata come from that file. Only a challenge that still takes
+  registrations through a Google Form sets `model_metadata_gsheet` (responses in a
+  sheet readable by anyone with the link; only rows whose challenge answer equals
+  your `project_id` are used; map differently worded questions in
+  `catalog_config$registration_columns`, `?challengeci::registration_columns`),
+  `dashboard$registration_form_url` (the link the instructions show) and, if wanted,
+  `example_model_id`.
 - **Variables.** Give each variable its `long_name`, `description` and
   `latency` (for example `"~ 3 days"`: the time between an observation and its
   appearance in the targets) in its `group_vars` entry; the horizon is its

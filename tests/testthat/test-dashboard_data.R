@@ -272,6 +272,9 @@ test_that("write_dashboard_data writes every file of the contract", {
     observations = obs, registered = registered, stats = list(n_forecasts = 1),
     variables = dashboard_test_variables(cfg))
   files <- list.files(out, recursive = TRUE)
+  expect_true("model_questions.json" %in% files)
+  expect_true("model_type" %in% vapply(
+    jsonlite::read_json(file.path(out, "model_questions.json"))$questions, `[[`, "", "key"))
   expect_true(all(c("meta.json", "models.json", "activity.json", "leaderboard/temperature_P1D.json",
                     "targets/temperature_P1D.json", "targets/richness_P1W.json",
                     "leaderboard/oxygen_P1D.json", "leaderboard/richness_P1W.json",
@@ -495,4 +498,28 @@ test_that("the meta file carries the toggle's horizons", {
   cfg$dashboard$horizons <- NULL
   expect_length(dashboard_meta(cfg, dashboard_test_variables(cfg), skill_baselines(cfg),
                                list(), utc("2024-06-30"))$horizons, 0)
+})
+
+test_that("a model page shows the submitter's name only if allowed, and the repository owner always", {
+  registered <- tibble::tibble(
+    model_id = c("a", "b", "c", "d"), long_name = "M", description = "D", model_type = "Empirical",
+    contact_name = c("Alice Smith", "Bob Jones", "Cy", NA),
+    public_contact = c("No", "Yes", NA, "Yes"),
+    repo = c("github.com/alice/forecasts", "gitlab.com/bob/x", NA, "github.com/dee/y"),
+    baseline = FALSE)
+  page <- function(id) model_json(id, registered, "temperature_P1D")
+  a <- page("a")
+  expect_null(a$contact_name)                         # not allowed: the name is not shown
+  expect_equal(a$contact_username, "alice")
+  expect_equal(a$contact_url, "https://github.com/alice")
+  b <- page("b")                                      # allowed: both
+  expect_equal(b$contact_name, "Bob Jones")
+  expect_equal(b$contact_username, "bob")
+  expect_equal(b$contact_url, "https://gitlab.com/bob")
+  c <- page("c")                                      # a model from the form: no repository
+  expect_null(c$contact_name)
+  expect_null(c$contact_username)
+  expect_equal(page("d")$contact_username, "dee")
+  # A table of registered models without a repository column (no repositories read) still works.
+  expect_null(model_json("a", dplyr::select(registered, -"repo"), "x")$contact_username)
 })

@@ -98,11 +98,13 @@ export function init() {
       info.description ? h('p', { class: 'muted', style: 'max-width:680px;margin:0 0 12px' }, info.description) : null,
       h('div', { class: 'small muted mb', style: 'display:flex;flex-wrap:wrap;gap:8px 24px' },
         info.code_url ? h('span', null, 'Code: ', h('a', { href: safeUrl(info.code_url) }, info.code_url.replace(/^https?:\/\//, ''))) : null,
-        info.contact_name ? h('span', null, `Contact: ${info.contact_name}`) : null),
+        info.contact_name ? h('span', null, `Contact: ${info.contact_name}`) : null,
+        // The repository owner's user name is public whatever the submitter chose about their name.
+        info.contact_username ? h('span', null, 'Submitted by ', h('a', { href: safeUrl(info.contact_url) }, info.contact_username)) : null),
       variableIds.length > 1 ? chipHost : null, scores,
       h('section', { class: 'row mt' },
         h('div', { class: 'card grow' }, h('h3', null, 'About this model'),
-          answers.length ? h('dl', { class: 'dl' }, answers.flatMap(([k, v]) => [h('dt', null, ANSWER_LABELS[k] || k), h('dd', null, v)]))
+          answers.length ? h('dl', { class: 'dl' }, answers.flatMap(([k, v]) => [h('dt', null, (info.labels && info.labels[k]) || ANSWER_LABELS[k] || k.replace(/_/g, ' ')), h('dd', null, v)]))
             : h('p', { class: 'muted small', style: 'margin:0' }, 'This model has not described itself yet.')),
         results ? resultsCard(results) : null));
     drawScores();

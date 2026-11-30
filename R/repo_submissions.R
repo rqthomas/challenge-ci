@@ -60,6 +60,8 @@ repos_enabled <- function(cfg) {
 #'
 #' @param text The file's contents.
 #' @inheritParams config_get
+#' @param strict Make a wrong answer to a strict question an error, as when a repository
+#'   registers (see [model_questions()]); otherwise it is a warning.
 #' @return A list with `models` (a tibble with `model_id`, `path` (a folder,
 #'   ending in `/`) and one character column per metadata key given) and
 #'   `problems` (a tibble with `severity` and `message`, like
@@ -69,7 +71,7 @@ repos_enabled <- function(cfg) {
 #' cfg <- list(project_id = "neon4cast")
 #' text <- "challenge: neon4cast\nmodels:\n  - model_id: my_model\n"
 #' parse_challenge_model(text, cfg)$models
-parse_challenge_model <- function(text, cfg) {
+parse_challenge_model <- function(text, cfg, strict = FALSE) {
   problems <- tibble::tibble(severity = character(), message = character())
   add <- function(severity, message) {
     new <- tibble::tibble(severity = severity, message = message)
@@ -128,12 +130,12 @@ parse_challenge_model <- function(text, cfg) {
       add("warning", paste0(id, ": unknown key", if (length(unknown) > 1) "s",
                             " ", paste(unknown, collapse = ", ")))
     }
-    for (key in c("long_name", "description")) {
-      if (is.null(entry[[key]])) add("warning", paste0(id, ": no `", key, "` given"))
-    }
+    answers <- lapply(values, yaml_answer)
+    found <- model_answer_problems(answers, cfg, strict = strict)
+    for (i in seq_len(nrow(found))) add(found$severity[i], paste0(id, ": ", found$message[i]))
     rows[[length(rows) + 1]] <- tibble::as_tibble(c(
       list(model_id = id, path = normalize_repo_folder(path)),
-      lapply(values, yaml_answer)
+      answers
     ))
   }
 
@@ -293,7 +295,7 @@ registration_row <- function(repo, status, reason, sha = NA_character_,
 # model_file, parsed), or list(invalid = list(reason, sha)) when the repository
 # cannot be used: no file, or an invalid file. A repository that cannot be
 # cloned (private, missing, a host that is not allowed) is an error.
-fetch_registration <- function(cfg, repo) {
+fetch_registration <- function(cfg, repo, strict = FALSE) {
   invalid <- function(reason, sha = NA_character_) {
     list(invalid = list(reason = reason, sha = sha))
   }
@@ -312,7 +314,7 @@ fetch_registration <- function(cfg, repo) {
     return(invalid(paste(challenge_model_file, "is larger than 1 MB"), model_file$sha))
   }
 
-  parsed <- parse_challenge_model(text, cfg)
+  parsed <- parse_challenge_model(text, cfg, strict = strict)
   errors <- parsed$problems$message[parsed$problems$severity == "error"]
   if (length(errors) > 0) {
     return(invalid(paste(errors, collapse = "; "), model_file$sha))

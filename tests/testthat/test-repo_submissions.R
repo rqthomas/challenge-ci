@@ -508,3 +508,14 @@ test_that("a repository cannot take a baseline's model id when the registry is r
   conflict <- registry$registrations[registry$registrations$status == "registration_invalid", ]
   expect_match(conflict$reason, "model_id climatology is already registered to the challenge's own baselines")
 })
+
+test_that("a model described in a repository keeps its repository in the registered models", {
+  sheet <- tibble::tibble(model_id = c("form_only", "both"), long_name = c("F", "B"),
+                          description = c("x", "y"), project_id = "testcast")
+  repos <- tibble::tibble(model_id = c("both", "repo_only"), long_name = c("B2", "R"),
+                          description = c("y2", "z"), project_id = "testcast",
+                          repo = c("github.com/alice/a", "github.com/bob/b"))
+  merged <- merge_github_models(sheet, repos, list())
+  expect_equal(merged$repo[match(c("both", "form_only", "repo_only"), merged$model_id)],
+               c("github.com/alice/a", NA, "github.com/bob/b"))
+})

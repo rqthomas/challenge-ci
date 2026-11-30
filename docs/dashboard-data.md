@@ -152,11 +152,28 @@ event carries the latest forecast date (`date`) that has scores. Without publish
 results (`dashboard$publish_results: false`) the feed has only that event; before
 anything is scored it may be empty.
 
+### `model_questions.json`
+
+```text
+schema
+questions[] {key, question, answers[]?, strict, required, help?}
+```
+
+The questions of the model description, from the config's `model_questions` and the
+EFI defaults: the key in `challenge-model.yaml`, the question, the valid answers
+(absent for free text), whether a wrong answer is an error when a repository
+registers (`strict`), whether a missing answer is reported (`required`) and how to
+choose. A tool outside R, such as the example submission's `check_model.py`, reads
+it to check a description against the challenge's own rules.
+
 ### `models/<model>.json` and `models.json`
 
 A model's file has `model_id`, `registered`, `baseline`, `long_name`,
 `description`, `model_type`, `code_url`, `contact_name` (only if the model
-allows its contact to be public), `answers` (the registration's uncertainty
+allows its contact to be public), `contact_username` and `contact_url` (for a model
+described in a repository: the repository owner's user name and the address of
+their page, which are public whatever the model allowed about its contact),
+`labels` (the question text of the challenge's own questions in `answers`), `answers` (the registration's uncertainty
 questions) and `variables` (ids it has scores for). `models.json` lists
 `{model_id, long_name, model_type, baseline, variables[]}` for all of them. A
 model with scores but no registration still gets a file, with `registered:

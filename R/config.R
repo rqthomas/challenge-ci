@@ -382,6 +382,30 @@ config_problems <- function(cfg) {
                               settle >= 0 && settle <= 30 && settle == round(settle))) {
     add("error", "dashboard$settle_days", "must be a whole number of days from 0 to 30")
   }
+  questions <- cfg[["model_questions"]]
+  if (!is.null(questions)) {
+    for (key in names(questions)) {
+      q <- questions[[key]] %||% list()
+      where <- paste0("model_questions$", key)
+      if (!is.list(q)) {
+        add("error", where, "must map `question`, `answers`, `strict`, `required` or `help`")
+        next
+      }
+      for (field in setdiff(names(q), c("question", "answers", "strict", "required", "help"))) {
+        add("warning", where, paste0("unknown setting `", field, "`"))
+      }
+      for (field in c("strict", "required")) {
+        if (!is.null(q[[field]]) && !rlang::is_bool(q[[field]])) {
+          add("error", paste0(where, "$", field), "must be true or false")
+        }
+      }
+      answers <- q$answers
+      if (!is.null(answers) && !(all(vapply(answers, rlang::is_string, logical(1))))) {
+        add("error", paste0(where, "$answers"),
+            "must be a list of text answers (quote Yes and No)")
+      }
+    }
+  }
   ago <- cfg$dashboard$earlier_forecast_days
   if (!is.null(ago) && !(is.numeric(ago) && length(ago) == 1 && !is.na(ago) &&
                            ago >= 1 && ago <= 3650 && ago == round(ago))) {

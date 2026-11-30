@@ -296,8 +296,14 @@ write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, regist
     }
   }
 
+  # The questions of the challenge's own (not the EFI ones), written for the model pages, and
+  # all of the questions for tools that check a model description.
+  asked <- model_questions(cfg)
+  own_questions <- vapply(asked[setdiff(names(asked), names(default_model_questions()))],
+                          `[[`, "", "question")
+  write_dashboard_json(model_questions_json(cfg), file.path(out_dir, "model_questions.json"))
   for (m in union(registered$model_id, scored_models)) {
-    write_dashboard_json(model_json(m, registered, models_by_variable[[m]]),
+    write_dashboard_json(model_json(m, registered, models_by_variable[[m]], own = own_questions),
                          file.path(out_dir, "models", paste0(dashboard_slug(m), ".json")))
   }
   write_dashboard_json(models_index_json(registered, scored_models, models_by_variable),

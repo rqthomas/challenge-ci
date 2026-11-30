@@ -225,3 +225,28 @@ test_that("the host of the challenge is an identity setting, with the older cata
   expect_equal(challenge_host(cfg), list(url = "https://example.org/old", name = "Old"))
   expect_equal(challenge_host(list()), list(url = NULL, name = NULL))
 })
+
+test_that("the public contact of a model is their name if allowed, else the repository owner's user name", {
+  expect_equal(repo_username(c("github.com/alice/forecasts", "gitlab.com/team/sub/model",
+                               "huggingface.co/bob/m", "nothing", NA)),
+               c("alice", "team", "bob", NA, NA))
+  expect_equal(repo_profile_url(c("github.com/alice/forecasts", "x")),
+               c("https://github.com/alice", NA))
+  cfg <- list(challenge_url = "https://example.org/c/", challenge_long_name = "Challenge")
+  reg <- function(...) {
+    utils::modifyList(list(contact_name = "Alice Smith", public_contact = "No",
+                           repo = "github.com/alice/forecasts"), list(...))
+  }
+  # Not allowed to list the name: the user name, which the public repository shows anyway.
+  expect_equal(model_producer(cfg, reg(), "https://code"),
+               list(url = "https://github.com/alice", name = "alice"))
+  expect_equal(model_producer(cfg, reg(public_contact = NA_character_), "https://code")$name, "alice")
+  # Allowed: the name, with the code address; without a name, the user name.
+  expect_equal(model_producer(cfg, reg(public_contact = "Yes"), "https://code"),
+               list(url = "https://code", name = "Alice Smith"))
+  expect_equal(model_producer(cfg, reg(public_contact = "Yes", contact_name = NA_character_),
+                              "https://code")$name, "alice")
+  # A model with no repository (registered through the form, a baseline) has the challenge.
+  expect_equal(model_producer(cfg, list(public_contact = "No", contact_name = "A"), "https://code"),
+               list(url = "https://example.org/c/", name = "Challenge"))
+})

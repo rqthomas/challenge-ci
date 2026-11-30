@@ -512,6 +512,22 @@ catalog_raw_url <- function(cfg, path) {
         sep = "/")
 }
 
+# Who the catalog names as the producer of a model: the submitter's name when they let it be
+# listed (`public_contact`), else, for a model described in a repository, the owner's public user
+# name with the address of their page, else the challenge.
+model_producer <- function(cfg, reg, code_url) {
+  repo <- reg$repo %||% NA_character_
+  username <- repo_username(repo)
+  if (identical(reg$public_contact, "Yes")) {
+    name <- reg$contact_name
+    list(url = code_url, name = if (is.null(name) || is.na(name)) username else name)
+  } else if (!is.na(username)) {
+    list(url = repo_profile_url(repo), name = username)
+  } else {
+    list(url = cfg$challenge_url, name = cfg$challenge_long_name)
+  }
+}
+
 model_item <- function(m, dates, var, group, partition, ctx) {
   cfg <- ctx$cfg
   cc <- cfg$catalog_config
@@ -531,11 +547,7 @@ model_item <- function(m, dates, var, group, partition, ctx) {
   endpoint <- store_credentials(cfg, "main", anonymous = TRUE)$endpoint
   region <- store_region(cfg, "main")
   region_arg <- if (region == "us-east-1") "" else paste0(", REGION '", region, "'")
-  producer <- if (identical(reg$public_contact, "Yes")) {
-    list(url = code_url, name = reg$contact_name)
-  } else {
-    list(url = cfg$challenge_url, name = cfg$challenge_long_name)
-  }
+  producer <- model_producer(cfg, reg, code_url)
   host <- challenge_host(cfg)
   title <- paste(var$label, var$long_name)
 

@@ -60,6 +60,11 @@ registration_columns <- function(cfg = list()) {
   )
   overrides <- unlist(cfg$catalog_config$registration_columns)
   defaults[names(overrides)] <- overrides
+  # A question of the challenge's own (a key of `model_questions` that is not an EFI one).
+  own <- setdiff(names(cfg[["model_questions"]]), names(defaults))
+  for (key in own) {
+    defaults[[key]] <- cfg[["model_questions"]][[key]]$question %||% key
+  }
   defaults
 }
 
@@ -222,6 +227,12 @@ merge_github_models <- function(sheet_models, github_models, cfg) {
   both <- match(sheet_models$model_id, github_models$model_id)
   for (col in columns) {
     sheet_models[[col]] <- dplyr::coalesce(github_models[[col]][both], sheet_models[[col]])
+  }
+  # The repository a model is described in, whose owner is the model's public user name.
+  sheet_models$repo <- if ("repo" %in% names(github_models)) {
+    github_models$repo[both]
+  } else {
+    rep(NA_character_, nrow(sheet_models))
   }
   new <- github_models[!github_models$model_id %in% sheet_models$model_id, names(sheet_models)]
   dplyr::arrange(dplyr::bind_rows(sheet_models, new), .data$model_id)

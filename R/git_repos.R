@@ -109,6 +109,33 @@ git_status <- function(out) {
   if (is.numeric(out)) out else attr(out, "status") %||% 0L
 }
 
+#' The user name behind a repository, and the address of their page
+#'
+#' The first path segment after the host of a normalised repository address
+#' (`github.com/alice/forecasts` gives `alice`; for a GitLab subgroup,
+#' `gitlab.com/team/sub/model`, the group `team`). It is public: the repository is.
+#'
+#' @param repo Repository addresses, `host/owner/name` (see [normalize_repo()]).
+#' @return `repo_username()`: the user names, `NA` where there is none.
+#'   `repo_profile_url()`: `https://host/owner`.
+#' @export
+#' @examples
+#' repo_username(c("github.com/alice/forecasts", "huggingface.co/bob/model", "x"))
+#' repo_profile_url("github.com/alice/forecasts")
+repo_username <- function(repo) {
+  parts <- strsplit(as.character(repo), "/", fixed = TRUE)
+  vapply(parts, function(p) if (length(p) >= 3 && nzchar(p[2])) p[2] else NA_character_, "")
+}
+
+#' @rdname repo_username
+#' @export
+repo_profile_url <- function(repo) {
+  parts <- strsplit(as.character(repo), "/", fixed = TRUE)
+  vapply(parts, function(p) {
+    if (length(p) >= 3 && nzchar(p[2])) paste0("https://", p[1], "/", p[2]) else NA_character_
+  }, "")
+}
+
 #' Open a repository for reading
 #'
 #' A shallow, blob-less, anonymous clone into a temporary folder. A repository
