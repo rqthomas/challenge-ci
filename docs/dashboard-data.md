@@ -48,7 +48,7 @@ outside `A-Za-z0-9_.-` becomes `_`.
 schema, updated
 challenge   {id, name, url, repo, tagline, contact_email, registration_form_url,
              example_submission_repo, key_request_url, github_submissions,
-             issue_registration, catalog_url, citation}
+             issue_registration, catalog_url, citation, citations[]}
 access      {public_read, endpoint, results_published}
 stats       {n_forecasts, n_models, n_active_models, n_variables, targets_start,
              targets_end, updated}

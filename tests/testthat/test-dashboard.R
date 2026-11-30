@@ -237,3 +237,46 @@ test_that("every page module has a Quarto page, and no page is left without one"
   hrefs <- sub("[.]html$", ".qmd", vapply(dashboard_pages, `[[`, "", "href"))
   expect_true(all(hrefs %in% pages))
 })
+
+test_that("the dashboard shows the challenge's citation and any further ones, linked", {
+  cfg <- list(
+    catalog_config = list(citation_text = "Carey, C. 2026. A paper. https://doi.org/10.1/a."),
+    dashboard = list(citations = list(
+      "Thomas, R.Q. and C. Boettiger. 2026. Ecosphere 17:e70682 https://doi.org/10.1002/ecs2.70682.",
+      "  ", "Carey, C. 2026. A paper. https://doi.org/10.1/a."))
+  )
+  # The challenge's own first, then the others; blank and repeated ones dropped.
+  expect_equal(dashboard_citations(cfg), c(
+    "Carey, C. 2026. A paper. https://doi.org/10.1/a.",
+    "Thomas, R.Q. and C. Boettiger. 2026. Ecosphere 17:e70682 https://doi.org/10.1002/ecs2.70682."))
+  md <- citations_markdown(cfg)
+  expect_equal(strsplit(md, "\n")[[1]], c(
+    "- Carey, C. 2026. A paper. <https://doi.org/10.1/a>.",
+    "- Thomas, R.Q. and C. Boettiger. 2026. Ecosphere 17:e70682 <https://doi.org/10.1002/ecs2.70682>."))
+  # Only the first, or none.
+  expect_equal(dashboard_citations(list(catalog_config = list(citation_text = "One."))), "One.")
+  expect_equal(dashboard_citations(list(dashboard = list(citations = list("Two.")))), "Two.")
+  expect_equal(dashboard_citations(list()), character())
+  expect_equal(citations_markdown(list()), "")
+})
+
+test_that("the citations reach meta.json, and must be strings", {
+  cfg <- dashboard_test_config()
+  cfg$catalog_config$citation_text <- "First."
+  cfg$dashboard$citations <- list("Second.")
+  meta <- dashboard_meta(cfg, dashboard_test_variables(cfg), skill_baselines(cfg),
+                         list(), utc("2024-06-30"))
+  expect_equal(unlist(meta$challenge$citations), c("First.", "Second."))
+  expect_equal(meta$challenge$citation, "First.")
+
+  errors <- function(x) {
+    cfg <- test_config()
+    cfg$dashboard$citations <- x
+    p <- config_problems(cfg)
+    p$message[p$severity == "error" & p$key == "dashboard$citations"]
+  }
+  for (ok in list(NULL, list("A."), list("A.", "B."))) expect_length(errors(ok), 0)
+  for (bad in list(list(1), list("A", NA), list(list("A")))) {
+    expect_match(errors(bad), "list of strings", info = deparse(bad))
+  }
+})

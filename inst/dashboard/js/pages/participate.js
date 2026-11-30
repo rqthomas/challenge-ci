@@ -20,6 +20,9 @@ export function init() {
     const language = { value: 'Python' };
     const codeHost = h('div');
     const example = c.example_submission_repo;
+    const exampleUrl = example ? `https://github.com/${example}` : null;
+    // `HEAD` is the repository's default branch, whatever it is called.
+    const exampleFile = (file) => `${exampleUrl}/blob/HEAD/${file}`;
 
     function drawCode() {
       const tabs = ['Python', 'R', 'With an assistant'];
@@ -70,7 +73,9 @@ export function init() {
       },
       {
         title: 'Make a forecast',
-        body: [h('p', { class: 'muted', style: 'margin:0 0 12px' }, example ? 'Start from the example repository.' : 'Build a model and write its forecast to a file in the standard format.'), codeHost,
+        body: [h('p', { class: 'muted', style: 'margin:0 0 12px' }, example
+          ? ['Start from the ', h('a', { href: exampleUrl }, 'example submission'), ': a working model to copy, run and replace. It reads the targets and a weather forecast, makes an ensemble forecast and writes the file in the standard format.']
+          : 'Build a model and write its forecast to a file in the standard format.'), codeHost,
           h('div', { style: 'margin-top:12px' }, h('a', { href: 'instructions.html', style: 'font-weight:500;text-decoration:none' }, 'The file format and full instructions →'))],
       },
       {
@@ -108,6 +113,14 @@ export function init() {
             h('h2', null, h('span', { class: 'step-n' }, i + 1), s.title), s.body))),
         h('aside', { class: 'stack', style: 'flex:2 1 380px;min-width:0' },
           checkHost,
+          example ? h('section', { class: 'card' }, h('h3', null, 'Example submission'),
+            h('p', { class: 'small muted', style: 'margin:0 0 8px' }, 'A complete, working repository for this challenge. Copy it, fork it or read it for the format.'),
+            h('ul', { class: 'small', style: 'margin:0;padding-left:18px' },
+              h('li', null, h('a', { href: exampleUrl }, example)),
+              h('li', null, h('a', { href: exampleFile('forecast.py') }, 'forecast.py'), ' and ', h('a', { href: exampleFile('forecast.R') }, 'forecast.R'), ': the model, in Python and in R'),
+              h('li', null, h('a', { href: exampleFile('challenge-model.yaml') }, 'challenge-model.yaml'), ': the registration file'),
+              h('li', null, h('a', { href: exampleFile('check_forecast.py') }, 'check_forecast.py'), ': check a file before you push it'),
+              h('li', null, h('a', { href: exampleFile('AGENTS.md') }, 'AGENTS.md'), ': for a coding assistant'))) : null,
           h('section', { class: 'card' }, h('h3', null, 'Questions?'),
             h('p', { class: 'small muted', style: 'margin:0' }, c.contact_email ? ['Email ', h('a', { href: `mailto:${c.contact_email}` }, c.contact_email), '.'] : 'See the instructions.')))));
   });

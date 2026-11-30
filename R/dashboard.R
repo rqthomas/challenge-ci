@@ -54,6 +54,41 @@ dashboard_settings <- function(cfg) {
   settings
 }
 
+#' The citations the dashboard shows
+#'
+#' How to cite the challenge, on the home page and the Data page: first
+#' `catalog_config$citation_text` (the challenge's own, which the catalog also
+#' uses), then each entry of `dashboard$citations`, a list of further references
+#' such as the paper describing the infrastructure or the data. Each is a
+#' formatted reference as one string; web addresses in it become links.
+#'
+#' @inheritParams config_get
+#' @return `dashboard_citations()`: a character vector of the citations, none
+#'   empty and none repeated. `citations_markdown()`: the same as a Markdown
+#'   list, with each address as a link, or `""` when there are none.
+#' @export
+#' @examples
+#' cfg <- list(catalog_config = list(citation_text = "A paper. https://doi.org/10.1/a."),
+#'             dashboard = list(citations = list("A second paper. https://doi.org/10.1/b.")))
+#' dashboard_citations(cfg)
+#' cat(citations_markdown(cfg))
+dashboard_citations <- function(cfg) {
+  found <- trimws(as.character(c(cfg[["catalog_config"]]$citation_text,
+                                 unlist(cfg[["dashboard"]]$citations))))
+  unique(found[!is.na(found) & nzchar(found)])
+}
+
+#' @rdname dashboard_citations
+#' @export
+citations_markdown <- function(cfg) {
+  found <- dashboard_citations(cfg)
+  if (length(found) == 0) return("")
+  # An address ends at the last character that is not punctuation: the full stop after
+  # a DOI is not part of it.
+  linked <- gsub("(https?://[^[:space:]<>]*[^[:space:].,;:)<>])", "<\\1>", found, perl = TRUE)
+  paste0("- ", linked, collapse = "\n")
+}
+
 #' The two horizons of the leaderboard's horizon toggle
 #'
 #' `dashboard$horizons` lists two lead times, in days, for the leaderboard to be

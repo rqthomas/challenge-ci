@@ -23,6 +23,14 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- New key `dashboard$citations`: a list of further references to cite, one string each. The home
+  page's citation section and the Data page show them after `catalog_config$citation_text` (web
+  addresses become links); `meta.json` has them as `challenge.citations` (`citation` is still
+  the first). New `dashboard_citations()` and `citations_markdown()`. A challenge's own
+  `_content/home-more.qmd` keeps whatever it has.
+- The Participate page links the example submission (`dashboard$example_submission_repo`): in
+  step 2 and in an "Example submission" card with links to its model files, registration file,
+  checker and `AGENTS.md`.
 - **Targets are parquet-native.** `write_targets()` now writes each group's targets as a
   parquet file (typed, sorted by variable, site and time, zstd, with the challenge, group and
   duration in the file metadata) and a CSV of the same rows. Every stage of the engine

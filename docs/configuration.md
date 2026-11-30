@@ -211,6 +211,7 @@ These settings drive the dashboard (`?render_dashboard`). All are optional.
 | `dashboard$tagline` | The sentence under the home page's heading. A generic one is used if unset. |
 | `dashboard$contact_email` | Contact address shown on the home and participation pages. |
 | `dashboard$registration_form_url` | Model registration form linked from the instructions, when the challenge does not read GitHub repositories. |
+| `dashboard$citations` | A list of further references to cite, one formatted citation per entry, such as the paper describing the infrastructure or the data (`- "Thomas, R.Q. and C. Boettiger. 2026. ... https://doi.org/10.1002/ecs2.70682."`). They are shown on the home page (a "Citations" section) and on the Data page, after `catalog_config$citation_text`, the challenge's own citation, which the catalog also uses. Web addresses in them become links. Not set: only `citation_text` is shown. |
 | `dashboard$example_submission_repo` | A GitHub repository (`owner/name`) with a working example submission. The participation page shows how to start from it when the challenge reads GitHub repositories. |
 | `dashboard$key_request_url` | Where a participant asks for a read-only key when `public_read` is `false`: an issue form, a web form or a `mailto:` link. Defaults to a mail to `contact_email`. |
 | `dashboard$n_plot_sites` | Sites per target group in forecast plots, taken from the group's `focal_sites`. Default 2. |

@@ -264,6 +264,11 @@ config_problems <- function(cfg) {
                               settle >= 0 && settle <= 30 && settle == round(settle))) {
     add("error", "dashboard$settle_days", "must be a whole number of days from 0 to 30")
   }
+  citations <- cfg$dashboard$citations
+  if (!is.null(citations) &&
+        !(all(vapply(citations, rlang::is_string, logical(1))) && !anyNA(unlist(citations)))) {
+    add("error", "dashboard$citations", "must be a list of strings, one citation each")
+  }
   horizons <- cfg$dashboard$horizons
   if (!is.null(horizons)) {
     days <- suppressWarnings(as.numeric(unlist(horizons)))

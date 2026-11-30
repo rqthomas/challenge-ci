@@ -470,7 +470,8 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
       github_submissions = github_on,
       issue_registration = isTRUE(cfg$submissions$repos$issue_registration),
       catalog_url = stac_browser_url(cfg),
-      citation = cfg$catalog_config$citation_text
+      citation = cfg$catalog_config$citation_text,
+      citations = jarr(dashboard_citations(cfg))
     )),
     access = purrr::compact(list(
       public_read = !isFALSE(cfg$public_read),

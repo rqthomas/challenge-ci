@@ -8,8 +8,22 @@ import { readState, writeState } from '../state.js';
 export { snippet, splitUrl } from '../snippets.js';
 import { snippet, LANGUAGES } from '../snippets.js';
 
+// A citation with each web address as a link (the full stop after a DOI is not part of it).
+function linkify(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>]*[^\s<>.,;:)]/g)) {
+    out.push(text.slice(last, m.index));
+    out.push(h('a', { href: m[0] }, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
 export function init() {
   boot(async (root, meta) => {
+    const citations = meta.challenge.citations?.length ? meta.challenge.citations : (meta.challenge.citation ? [meta.challenge.citation] : []);
     const saved = readState();
     const state = {
       dataset: meta.datasets.some((d) => d.id === saved.dataset) ? saved.dataset : meta.datasets[0].id,
@@ -66,7 +80,9 @@ export function init() {
       h('div', { class: 'row' }, nav, detail),
       h('section', { class: 'row mt' }, siteTable, variableTable),
       h('div', { class: 'card mt small' },
-        meta.challenge.citation ? h('span', null, meta.challenge.citation, ' ') : h('span', null, 'Please cite the challenge when you use these data. '),
+        citations.length
+          ? citations.map((text) => h('p', { style: 'margin:0 0 8px' }, linkify(text)))
+          : h('p', { style: 'margin:0 0 8px' }, 'Please cite the challenge when you use these data.'),
         h('a', { href: meta.challenge.catalog_url }, 'Browse the catalog (STAC)'), '.'));
     draw();
   });
