@@ -28,10 +28,13 @@ optional and the defaults keep today's behaviour.
   and readers for the challenge's targets (`challenge_tools.s3.read_table`), moved out of the example
   submission, where each repository kept its own copy. They read the challenge's own rules, so one
   version serves every challenge; install a release with
-  `pip install "challenge-tools[s3,parquet] @ git+https://github.com/eco4cast/challenge-ci@v0.2.0#subdirectory=python"`.
+  `pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@v0.2.0#subdirectory=python"`.
   New reusable workflow `_check-submission.yaml` (the checks, on each push of a submitting repository),
   a Python tests workflow, and the release stamps the package version and the `@main` in the workflow.
   The private-bucket reader no longer fails for want of its key (the old copy did not read it).
+  `challenge weather` (module `challenge_tools.weather`, the `[weather]` extra) is the example submission's
+  NOAA GEFS reader from dynamical.org, moved here so every repository that uses GEFS weather shares one
+  copy; its heavy dependencies (icechunk, xarray, zarr 3, pystac, Python 3.11) stay out of the base install.
 - **The model description questions are the challenge's to adjust, and are checked.** New config
   `model_questions` changes the EFI questions (their text, valid `answers`, `strict`, `required`,
   `help`) or adds questions of the challenge's own (shown on the model page); the defaults are in

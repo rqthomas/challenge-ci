@@ -78,7 +78,7 @@ jobs:
             $files
           # The challenge-tools package installed by the reusable workflows, and its own version
           # (PEP 440 writes 0.4.0-rc.1 as 0.4.0rc1).
-          sed -i -E "s#(git\+https://github\.com/)eco4cast/challenge-ci@main#\1${GITHUB_REPOSITORY}@v${VERSION}#g" $files
+          sed -i -E "s#(git\+https://github\.com/)[^/@ ]+/challenge-ci@main#\1${GITHUB_REPOSITORY}@v${VERSION}#g" $files
           pyversion=$(echo "$VERSION" | sed -E 's/-rc\./rc/')
           sed -i -E "s/^version = .*/version = \"${pyversion}\"/" python/pyproject.toml
           sed -i -E "s/^__version__ = .*/__version__ = \"${pyversion}\"/" python/src/challenge_tools/__init__.py

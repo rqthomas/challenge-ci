@@ -1,17 +1,18 @@
 # challenge-tools
 
 Tools for a repository that submits forecasts to a forecasting challenge built on
-[challenge-ci](https://github.com/eco4cast/challenge-ci). They are the same for every challenge: they
+[challenge-ci](https://github.com/rqthomas/challenge-ci). They are the same for every challenge: they
 read the challenge's own rules (its configuration, and the questions and sites it publishes), so one
 version works with any of them.
 
 ```sh
-pip install "challenge-tools[s3,parquet] @ git+https://github.com/eco4cast/challenge-ci@main#subdirectory=python"
+pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=python"
 # pin a release instead of main: ...challenge-ci@v0.2.0#subdirectory=python
 ```
 
 `[s3]` adds boto3, to read a private bucket with a key; `[parquet]` adds pyarrow, to read the targets
-when they are a parquet file. Python 3.9 or newer.
+when they are a parquet file; `[weather]` adds what the NOAA GEFS weather reader needs (icechunk, xarray,
+zarr 3, pystac), which needs Python 3.11 or newer. The tools themselves run on Python 3.9 or newer.
 
 Run from the repository's top folder, which has `challenge.yaml`:
 
@@ -21,13 +22,17 @@ Run from the repository's top folder, which has `challenge.yaml`:
 | `challenge check-model` | Checks the model description in `challenge-model.yaml` against the challenge's own questions and valid answers. `--questions` lists them. |
 | `challenge cleanup` | Deletes forecast files from `forecasts/` once every challenge has processed them. `--dry-run` first. |
 | `challenge settings` | Prints the targets, sites and results addresses found from `challenge.yaml`. |
+| `challenge weather list` / `history` / `forecast` | Daily NOAA GEFS weather at your sites, any of its 27 variables, from [dynamical.org](https://dynamical.org) (needs `[weather]`). `history` is the weather the sites had (from the GEFS analysis); `forecast` is each of the 31 ensemble members; exit status 75 means the run asked for is not complete yet, so try again later. |
 
 `challenge.yaml` names the challenge: its `project_id`, its `theme` and its configuration file (a path or an
 address). Everything else is found from there; see the example submission
 ([challenge-template-example-submission](https://github.com/rqthomas/challenge-template-example-submission)).
 
 In Python: `from challenge_tools import settings` (`settings.url("targets_url")`) and
-`from challenge_tools.s3 import read_table` read the targets, by URL or with `S3_KEY` and `S3_SECRET`.
+`from challenge_tools.s3 import read_table` read the targets, by URL or with `S3_KEY` and `S3_SECRET`;
+`from challenge_tools import weather` has `weather.history(...)` and `weather.forecast(...)`, which return data
+frames. From R, run `python -m challenge_tools weather ...` and read the CSV it writes (as the example
+submission's `forecast.R` does).
 
 ## Development
 

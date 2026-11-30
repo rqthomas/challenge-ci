@@ -168,13 +168,15 @@ the publisher. With no network, one warning says nothing was checked. Run
 
 A repository that submits forecasts needs a few helpers: check a forecast file before a push,
 check the model description in `challenge-model.yaml`, delete forecast files the challenge has
-processed, and read the challenge's targets. They are the same for every submitting repository and
+processed, read the challenge's targets, and read the NOAA GEFS weather a model is driven by
+(`challenge weather`, from dynamical.org, the `[weather]` extra: it needs Python 3.11 or newer and is kept out
+of the base install). They are the same for every submitting repository and
 every challenge, so they are a Python package here (`python/`, `challenge-tools`), not scripts copied
 into each repository. A repository installs it once and runs the `challenge` command from its top
 folder, where `challenge.yaml` names the challenge:
 
 ```sh
-pip install "challenge-tools[s3,parquet] @ git+https://github.com/eco4cast/challenge-ci@v0.2.0#subdirectory=python"
+pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/challenge-ci@v0.2.0#subdirectory=python"
 challenge check-forecast forecasts/file.csv.gz    # the columns, the dates, the rows the challenge keeps
 challenge check-model                             # against the challenge's own questions
 challenge cleanup --dry-run                       # delete what the challenge has processed

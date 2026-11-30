@@ -9,6 +9,7 @@ COMMANDS = {
     "check-model": ("check_model", "check the model description in challenge-model.yaml"),
     "cleanup": ("cleanup", "delete forecast files the challenge has already processed"),
     "settings": ("settings", "print the addresses the tools find from challenge.yaml"),
+    "weather": ("weather", "daily NOAA GEFS weather at your sites (dynamical.org): list, history, forecast"),
 }
 
 

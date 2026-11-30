@@ -24,5 +24,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install "./python[test,s3,parquet]"
+      # The weather extra only installs on Python 3.11 or newer; its tests skip without xarray.
+      - run: pip install "./python[test,s3,parquet,weather]"
       - run: pytest python
