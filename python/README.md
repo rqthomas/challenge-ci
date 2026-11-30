@@ -12,7 +12,7 @@ pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/chall
 
 `[s3]` adds boto3, to read a private bucket with a key; `[parquet]` adds pyarrow, to read the targets
 when they are a parquet file; `[weather]` adds what the NOAA GEFS weather reader needs (icechunk, xarray,
-zarr 3, pystac), which needs Python 3.11 or newer. The tools themselves run on Python 3.9 or newer.
+zarr 3, pystac), which needs Python 3.11 or newer. The tools themselves run on Python 3.10 or newer.
 
 Run from the repository's top folder, which has `challenge.yaml`:
 

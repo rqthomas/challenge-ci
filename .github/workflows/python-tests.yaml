@@ -1,4 +1,6 @@
-# Tests of the challenge-tools package (python/) on pull requests and pushes that touch it.
+# Tests of the challenge-tools package (python/) on pull requests and pushes that touch it, on the
+# oldest Python the package supports (3.10) and a current one. (The runner image offers 3.10 and
+# newer; 3.9 is no longer built for it.)
 name: python-tests
 
 on:
@@ -17,8 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
+      # One failing version should not hide the other.
+      fail-fast: false
       matrix:
-        python: ['3.9', '3.12']
+        python: ['3.10', '3.12']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
