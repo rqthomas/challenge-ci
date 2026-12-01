@@ -322,6 +322,18 @@ check_targets <- function(targets, cfg, group, published = read_published_target
   }
   rules <- apply_position_rules(targets, cfg)$problems
   problems <- c(problems, rules$message[rules$severity == "error"])
+  # A day or longer starts at midnight UTC, as forecasts are dated: a target at another time
+  # of day would never match a forecast.
+  long_step <- grepl("^P[0-9]+[DWMY]", targets[["duration"]] %||% character())
+  off_midnight <- long_step & !is.na(targets$datetime) &
+    format(targets$datetime, "%H:%M:%S", tz = "UTC") != "00:00:00"
+  if (any(off_midnight)) {
+    problems <- c(problems, paste0(
+      sum(off_midnight), " rows of a day or longer are not at 00:00 UTC (",
+      toString(utils::head(unique(targets$variable[off_midnight]), 3)),
+      "); forecasts are dated at the start of the day, so these would never match"
+    ))
+  }
 
   config_vars <- dplyr::filter(target_variables(cfg), .data$group == !!group)$variable
   extra <- setdiff(unique(targets$variable), config_vars)

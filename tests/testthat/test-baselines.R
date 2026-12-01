@@ -281,3 +281,16 @@ test_that("baselines run per site, variable and position, and keep the positions
                      targets, vars, cfg, today = as.Date("2026-11-17"))
   expect_equal(nrow(dplyr::distinct(rw, site_id, variable, z, z_ref)), 2 * 2 * 3)
 })
+
+test_that("several rows on one day are averaged before the random walk and the mean", {
+  skip_if_not_installed("fable")
+  ref <- as.Date("2026-11-17")
+  targets <- daily_targets() |> dplyr::filter(variable == "oxygen")
+  # The same day again, at two times within it (as VERA's CTD casts were).
+  twice <- dplyr::bind_rows(targets, dplyr::mutate(targets, datetime = datetime + 3600 * 14,
+                                                    observation = observation + 1))
+  fc <- baseline_persistence_rw(twice, ref, horizon = 3, n_members = 3)
+  expect_equal(nrow(fc), 2 * 3 * 3)
+  fc <- baseline_mean(twice, ref, horizon = 3, n_members = 3)
+  expect_equal(sort(unique(fc$datetime)), ref + 1:3)
+})

@@ -87,6 +87,7 @@ test_that("check_targets() stops bad targets from replacing good ones", {
   fails(dplyr::mutate(old, variable = dplyr::if_else(variable == "oxygen", "salinity", variable)),
         "not in the config: salinity")
   fails(dplyr::select(old, -"duration"), "standard")
+  fails(dplyr::mutate(old, datetime = datetime + 3600 * 13), "not at 00:00 UTC")
 })
 
 test_that("write_targets() writes the native parquet and a CSV of the same rows", {

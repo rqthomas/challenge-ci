@@ -10,6 +10,20 @@ says exactly what to change.
 
 ## Unreleased
 
+- `check_targets()` refuses targets of a day or longer that are not at 00:00 UTC: forecasts are dated
+  at the start of the day, so such a target never matched (VERA's v1 `MOM_binary_sample` had a row
+  per CTD cast). The `persistence_rw` and `mean` baselines average several rows on one day instead
+  of stopping, which stopped the baseline for every variable of the group.
+- A baseline in a group's `baselines` list without `schedule` runs daily, and without `method` uses
+  the method named like its `model_id`, as in the `group_vars` form. Before, the check stopped with
+  an R error and the baselines workflow skipped it.
+- **A challenge's own secrets reach its targets scripts:** list their names in
+  `ci$targets_secrets` (e.g. `[EDI_ACCESS_KEY]`), and the targets workflow makes each repository
+  secret of that name an environment variable of the scripts (`export_secrets()`). The engine no
+  longer needs a release for a new data source's key. `NEON_TOKEN` is still passed as before.
+- The workflows' list of groups with daily baselines counts a baseline in a group's `baselines`
+  list without `schedule` as daily.
+
 **Breaking for the main store's key:** the secrets and environment variables that
 held it are renamed from `OSN_KEY` and `OSN_SECRET` to the store-neutral
 `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. To upgrade a challenge, (1) add

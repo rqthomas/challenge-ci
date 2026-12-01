@@ -209,6 +209,14 @@ resolve_target_groups <- function(cfg) {
       named <- group_var_baselines(group)$baselines
       if (length(named) > 0) group$baselines <- named
     }
+    # A baseline in the list form takes the mapping form's defaults: run daily, by the
+    # method named like the model.
+    if (length(group$baselines) > 0) group$baselines <- lapply(group$baselines, function(b) {
+      if (!is.list(b)) return(b)
+      b$schedule <- b$schedule %||% "daily"
+      b$method <- b$method %||% b$model_id
+      b
+    })
     durations <- unique(as.character(unlist(group$duration)))
     can_name <- is.null(group$targets_file) && is.null(group$targets_parquet_file) &&
       !is.null(group$targets_script) && length(durations) == 1 && !is.na(durations) &&
@@ -499,6 +507,12 @@ config_problems <- function(cfg) {
   if (!is.null(max_rows) && !(is.numeric(max_rows) && length(max_rows) == 1 && !is.na(max_rows) &&
                                 max_rows >= 1)) {
     add("error", "submissions$max_rows", "must be a number of rows, 1 or more")
+  }
+  targets_secrets <- cfg$ci$targets_secrets
+  if (!is.null(targets_secrets) &&
+        !(is.character(unlist(targets_secrets)) && all(is_secret_name(unlist(targets_secrets))))) {
+    add("error", "ci$targets_secrets",
+        "must be a list of secret names (letters, digits and `_`; not GITHUB_*), never the values")
   }
   for (flag in c("anonymous_access", "public")) {
     value <- cfg$submissions$bucket[[flag]]

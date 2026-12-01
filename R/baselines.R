@@ -188,6 +188,9 @@ baseline_persistence_rw <- function(targets, reference_date, horizon,
   data$how <- vapply(data$variable, \(v) transform_for(transform, v), character(1))
   data <- floor_for_transform(data, log_floor) |>
     dplyr::mutate(datetime = as.Date(.data$datetime)) |>
+    # One value per day: several rows on a day (times within it) are averaged.
+    dplyr::summarise(observation = mean(.data$observation),
+                     .by = c("site_id", "variable", "datetime", "how")) |>
     # A random walk needs at least two observations.
     dplyr::filter(dplyr::n() >= 2, .by = c("site_id", "variable"))
 
@@ -254,6 +257,9 @@ baseline_mean <- function(targets, reference_date, horizon, transform = "none",
     dplyr::transmute(.data$site_id, .data$variable,
                      datetime = as.Date(.data$datetime), .data$observation) |>
     dplyr::filter(.data$datetime < reference_date) |>
+    # One value per day: several rows on a day (times within it) are averaged.
+    dplyr::summarise(observation = mean(.data$observation),
+                     .by = c("site_id", "variable", "datetime")) |>
     dplyr::filter(dplyr::n() >= 2, .by = c("site_id", "variable"))
   if (nrow(data) == 0) return(empty_baseline())
 
