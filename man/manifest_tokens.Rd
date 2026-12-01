@@ -13,9 +13,11 @@ manifest_tokens(record)
 A character vector of tokens: \code{key}, or \code{key@sha}.
 }
 \description{
-A file that was processed or found invalid is not looked at again, whatever
-happens to it later (the first version of a path wins). A file that was
-\code{skipped} because nothing in it belongs to this challenge is looked at again
-if it is edited, so its token is the key plus the file's SHA. The bucket
-has no SHA before download, so its skipped files are held by key.
+A file is held by its path and its content: the token is the key plus the
+file's SHA (a repository's git blob SHA, a bucket object's ETag). A file whose
+content changes under the same name (an edited file, or a bucket upload that
+reuses a name such as \code{forecast.csv}) is therefore read again, whatever its
+status was; only the units (model, reference date, variable, duration) not
+stored yet are kept from it, see \code{\link[=process_submission]{process_submission()}}. A row with no SHA
+(records written before SHAs were kept) holds its key whatever the content.
 }

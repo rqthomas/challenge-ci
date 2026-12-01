@@ -13,7 +13,7 @@ dependencies = ["pandas", "pyyaml"]
 
 [project.optional-dependencies]
 s3 = ["boto3"]              # read a private bucket with a key
-parquet = ["pyarrow"]       # read the targets when they are a parquet file
+parquet = ["pyarrow"]       # read parquet targets, and check parquet forecasts
 weather = [                 # NOAA GEFS weather from dynamical.org (zarr 3 and icechunk need Python 3.11)
     "icechunk; python_version >= '3.11'", "xarray; python_version >= '3.11'",
     "zarr>=3; python_version >= '3.11'", "pystac; python_version >= '3.11'", "numpy",

@@ -7,7 +7,7 @@
 check_forecast(file, challenge = NULL, python = tools_python())
 }
 \arguments{
-\item{file}{The forecast file (\code{.csv} or \code{.csv.gz}).}
+\item{file}{The forecast file (\code{.csv}, \code{.csv.gz} or \code{.parquet}; parquet needs pyarrow).}
 
 \item{challenge}{The challenge's configuration (a path or an address), repeated for each challenge
 the file goes to. Default: the one in \code{challenge.yaml}.}

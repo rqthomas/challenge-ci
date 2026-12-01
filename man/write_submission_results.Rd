@@ -25,7 +25,8 @@ accepted and why not. It has one row per outcome:
 \item \code{model_id}, \code{file}: the model and the file's path in its source.
 \item \code{source}: \code{bucket}, or the repository the file came from, as
 \verb{<host>/<owner>/<name>} (for example \code{github.com/alice/forecasts}).
-\item \code{sha}: the file's git blob SHA (repository) or MD5 (bucket).
+\item \code{sha}: the file's git blob SHA (repository), or its ETag (bucket; the MD5 of a
+file uploaded in one part), or its MD5 when the store gives no ETag.
 \item \code{first_seen}: when the CI first saw this outcome (UTC). For a processed
 file this is its publication time.
 \item \code{status}: \code{processed}, \code{invalid}, \code{skipped}, \code{unreadable} or \code{failed}; for

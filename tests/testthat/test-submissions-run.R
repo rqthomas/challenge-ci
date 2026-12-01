@@ -159,3 +159,43 @@ test_that("the bucket waits when the registry cannot be read", {
   cfg$submissions$repos$registry <- "no-such-registry.csv"
   expect_error(suppressMessages(run_submissions(cfg)), "registry")
 })
+
+test_that("bucket files can have any name; their model is checked once read", {
+  skip_if_not_installed("score4cast")
+  skip_if_not_installed("arrow")
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  deleted <- mock_run()
+  # Freely named files, in the current format: the model is in the file only.
+  testthat::local_mocked_bindings(
+    remote_files = function(path) {
+      tibble::tibble(key = c("forecast.csv", "from-alice.csv"), etag = c("e1", "e2"))
+    },
+    remote_download = function(remote, local) {
+      fc <- example_forecast()
+      fc$model_id <- if (basename(remote) == "forecast.csv") "bucket-model" else "alice-model"
+      readr::write_csv(fc, local)
+    }
+  )
+  res <- suppressMessages(run_submissions(run_cfg()))
+  row <- function(key) res[!is.na(res$key) & res$key == key, ]
+
+  expect_equal(row("forecast.csv")$status, "processed")
+  expect_equal(row("forecast.csv")$model_id, "bucket-model")
+  expect_equal(row("forecast.csv")$sha, "e1")                       # the ETag
+  # alice's model is registered for her repository: refused once read, and not
+  # recorded or archived, so registering it for the bucket would let it through.
+  expect_equal(row("from-alice.csv")$status, "skipped")
+  expect_match(row("from-alice.csv")$reason, "github.com/alice/forecasts, not the bucket")
+  expect_equal(deleted(), "forecast.csv")
+
+  record_file <- list.files(dry_run_dir(), "^processed_submissions\\.csv$", recursive = TRUE,
+                            full.names = TRUE)
+  record <- readr::read_csv(record_file, col_types = readr::cols(.default = "c"))
+  bucket_rows <- record[!grepl("/", record$key), ]
+  expect_equal(bucket_rows$key, "forecast.csv")
+  expect_equal(bucket_rows$sha, "e1")
+  raw <- list.files(dry_run_dir(), recursive = TRUE)
+  raw <- raw[grepl("/raw/", raw)]
+  expect_true(any(grepl("forecast\\.csv$", raw)))
+  expect_false(any(grepl("from-alice", raw)))
+})

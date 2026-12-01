@@ -69,3 +69,22 @@ def test_a_file_for_another_challenge_is_dropped(repo, capsys):
     d = forecast(project_id="other_challenge")
     code, out = run(repo, capsys, d)
     assert code == 1 and "would keep none of the rows" in out
+
+
+def test_a_parquet_forecast_is_checked_like_a_csv(repo, capsys):
+    pytest.importorskip("pyarrow")
+    d = forecast()
+    # Typed columns, as a parquet writer keeps them: dates, a UTC date-time, numbers.
+    d["reference_datetime"] = pd.to_datetime(d["reference_datetime"], utc=True)
+    d["datetime"] = pd.to_datetime(d["datetime"]).dt.date
+    path = repo / "f.parquet"
+    d.to_parquet(path, index=False)
+    check_forecast.main([str(path)])                                # exits only on a problem
+    out = capsys.readouterr().out
+    assert "12 rows, 2 sites, 1 variables, 3 parameters" in out and "no problems found" in out
+
+
+def test_a_forecast_file_is_a_csv_csv_gz_or_parquet():
+    names = ["a.csv", "a.csv.gz", "a.parquet", "a.nc", "a.json", "a.parquet.txt"]
+    assert [bool(check_forecast.FORECAST_FILE.search(n)) for n in names] == \
+        [True, True, True, False, False, False]

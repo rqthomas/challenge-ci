@@ -519,3 +519,13 @@ test_that("a model described in a repository keeps its repository in the registe
   expect_equal(merged$repo[match(c("both", "form_only", "repo_only"), merged$model_id)],
                c("github.com/alice/a", NA, "github.com/bob/b"))
 })
+
+test_that("plan_repo_files() also picks parquet forecasts, and no other types", {
+  models <- tibble::tibble(model_id = "my-model", path = "forecasts/")
+  tree <- tibble::tibble(
+    path = c("forecasts/a.parquet", "forecasts/b.csv", "forecasts/c.csv.gz",
+             "forecasts/d.nc", "forecasts/e.json", "forecasts/f.parquet.txt"),
+    type = "blob", sha = paste0("s", 1:6), size = NA_real_)
+  plan <- plan_repo_files(tree, models, "github.com/alice/forecasts")
+  expect_equal(plan$path, c("forecasts/a.parquet", "forecasts/b.csv", "forecasts/c.csv.gz"))
+})

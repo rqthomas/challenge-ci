@@ -457,7 +457,7 @@ its `location` column:
 | `location` | forecasts come from | the repository is read for |
 |---|---|---|
 | `repo` (default) | the repository's forecast folder | model description and forecasts |
-| `bucket` | the submissions bucket, files named `<theme>-<YYYY-MM-DD>-<model_id>.csv[.gz]` | model description only |
+| `bucket` | the submissions bucket (any file name; see `docs/configuration.md`) | model description only |
 
 **Any git host.** The repository can be on GitHub, GitLab, Bitbucket, Codeberg,
 Hugging Face or any server on `submissions$repos$allowed_hosts`. Each repository is read with
@@ -514,12 +514,12 @@ rule below stops forecasts being stored twice meanwhile).
    "No"). Leave a question out to leave it unanswered. A repository for several
    challenges lists one block per challenge, as a YAML list.
 2. Send forecasts. With `location: repo`, commit them to the default branch in
-   the model's `path` as `.csv` or `.csv.gz` files. **File names are free**: a
+   the model's `path` as `.csv`, `.csv.gz` or `.parquet` files. **File names are free**: a
    forecast is identified by the `model_id` and `reference_datetime` columns in
    it, so one file can hold several variables, and one file can serve several
-   challenges. With `location: bucket`, upload to the submissions bucket named
-   `<theme>-<YYYY-MM-DD>-<model_id>.csv[.gz]` (the `model_id` column, if present,
-   must agree with the name).
+   challenges. With `location: bucket`, upload them to the submissions bucket,
+   also under any name (a name `<theme>-<YYYY-MM-DD>-<model_id>` is still
+   accepted, and its `model_id` column, if present, must agree with it).
 3. Register the repository, by either route:
    - **an issue** (optional, set up below): open the challenge repository's
      "Register a forecast repository" form, give the repository's address and say
@@ -643,12 +643,14 @@ is read from the repository.
 
 **How files are found.** Each run clones every registered repository (shallow,
 no files), then compares each file's path with the processed-submissions record
-(key `<host>/<owner>/<name>/<path>`). File dates are never used. The first
-version of a path wins: editing a file after it was processed has no effect, as
-for a bucket key; a file that was skipped because nothing in it belongs to the
-challenge is looked at again if it is edited. A file's publication time is when
-the CI first processed it, not its commit time. Only `.csv` and `.csv.gz` files
-in a registered folder are read, up to `submissions$repos$max_file_mb`, and a
+(key `<host>/<owner>/<name>/<path>`, with the file's blob SHA; a bucket file is
+known by its key and ETag). File dates are never used. A file whose content
+changes is read again, under the same name or a new one, but the first forecast
+stored for each model, reference date, variable and duration wins, so only what
+is new in it is kept. Record rows written before SHAs were kept still hold their
+key whatever the content. A file's publication time is when
+the CI first processed it, not its commit time. Only `.csv`, `.csv.gz` and `.parquet`
+files in a registered folder are read, up to `submissions$repos$max_file_mb`, and a
 repository's other files are ignored. A Git LFS pointer is reported as invalid.
 The record is written every few files (and at the end), not after each file.
 

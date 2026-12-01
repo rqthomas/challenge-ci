@@ -12,8 +12,11 @@ forecast_partitions <- c("project_id", "duration", "variable", "model_id",
 
 #' Parse a submission file name
 #'
-#' Submissions are named `<theme>-<YYYY-MM-DD>-<model_id>.<ext>`, e.g.
-#' `aquatics-2024-03-01-climatology.csv.gz`. The model id may contain dashes.
+#' File names are free, but a bucket file may be named
+#' `<theme>-<YYYY-MM-DD>-<model_id>.<ext>`, e.g.
+#' `aquatics-2024-03-01-climatology.csv.gz` (the challenge's baselines are). Such a
+#' name dates and owns the file before it is read, and lets an old-format file be
+#' filled in (see [process_submission()]). The model id may contain dashes.
 #' Only the file name is used, so keys under a prefix (`folder/aquatics-...`)
 #' parse the same way.
 #'
@@ -44,15 +47,52 @@ parse_submission_filename <- function(path) {
   )
 }
 
-#' Read a submitted forecast CSV
+# The file types a forecast can be submitted as, told by the end of the name.
+submission_file_pattern <- "\\.(csv|csv\\.gz|parquet)$"
+
+#' Is a file name one of a forecast's file types?
 #'
-#' @param path Path to a `.csv` or `.csv.gz` file.
-#' @return A tibble. Column types are guessed from up to a million rows so a
-#'   long file of `NA`s does not make a column logical.
+#' A forecast is submitted as `.csv`, `.csv.gz` or `.parquet`; other files in a
+#' bucket or a repository folder are not read.
+#'
+#' @param name File names, paths or keys.
+#' @return A logical vector.
+#' @export
+#' @examples
+#' is_submission_file(c("f.csv", "f.csv.gz", "f.parquet", "f.nc", "README.md"))
+is_submission_file <- function(name) {
+  grepl(submission_file_pattern, name)
+}
+
+#' Read a submitted forecast
+#'
+#' A `.csv` or `.csv.gz` file is read with readr, its column types guessed from up
+#' to a million rows so a long file of `NA`s does not make a column logical. A
+#' `.parquet` file is read with DuckDB and keeps the types it was written with,
+#' except that a `datetime` or `reference_datetime` written as text is read as
+#' a CSV's would be (a date, or a date-time), so the two formats give the same
+#' forecast.
+#'
+#' @param path Path to a `.csv`, `.csv.gz` or `.parquet` file.
+#' @return A tibble.
 #' @export
 read_submission <- function(path) {
+  if (grepl("\\.parquet$", path)) return(read_submission_parquet(path))
   readr::read_csv(path, guess_max = 1e6, lazy = FALSE,
                   show_col_types = FALSE, progress = FALSE)
+}
+
+read_submission_parquet <- function(path) {
+  conn <- local_duckdb()
+  fc <- DBI::dbGetQuery(conn, paste0("SELECT * FROM read_parquet(",
+                                     DBI::dbQuoteString(conn, path), ")"))
+  fc <- tibble::as_tibble(fc)
+  for (col in intersect(c("datetime", "reference_datetime"), names(fc))) {
+    if (is.character(fc[[col]])) {
+      fc[[col]] <- readr::parse_guess(fc[[col]], guess_integer = FALSE)
+    }
+  }
+  fc
 }
 
 #' Check a forecast against the challenge's format rules

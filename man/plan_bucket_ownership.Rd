@@ -31,3 +31,8 @@ registered for a repository is skipped: its forecasts must come from there.
 A model that is not registered at all is processed with a note to register
 until \code{strict}, and skipped after.
 }
+\details{
+File names are free, so a key may not give a model id (\code{model_id} is \code{NA}):
+such a file is planned for processing, and the same rules are applied to the
+\code{model_id} in it once it is read (the \code{owner} of \code{\link[=process_submission]{process_submission()}}).
+}

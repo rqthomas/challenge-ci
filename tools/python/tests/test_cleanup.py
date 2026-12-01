@@ -47,3 +47,16 @@ def test_the_challenge_in_challenge_yaml_needs_no_flag(repo, capsys, monkeypatch
     monkeypatch.setenv("RESULTS_URL", str(results))
     cleanup.main(["--dry-run"])
     assert "0 file(s) to delete" in capsys.readouterr().out
+
+
+def test_parquet_forecasts_are_listed_and_dated(repo):
+    import pytest
+    pytest.importorskip("pyarrow")
+    (repo / "forecasts").mkdir()
+    pd.DataFrame({"model_id": ["m"], "reference_datetime": pd.to_datetime(["2026-01-03"], utc=True)}) \
+        .to_parquet(repo / "forecasts" / "b.parquet", index=False)
+    (repo / "forecasts" / "a.csv").write_text("model_id,reference_datetime\nm,2026-01-01\n")
+    (repo / "forecasts" / "notes.txt").write_text("not a forecast")
+    files = cleanup.forecast_files(repo / "forecasts")
+    assert [p.name for p in files] == ["a.csv", "b.parquet"]
+    assert str(cleanup.reference_date(files[1])) == "2026-01-03"

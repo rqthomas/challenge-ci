@@ -87,7 +87,7 @@ secrets, which the workflows expose as the environment variables named above.
 | Key | Req. | Description | Used by |
 |---|---|---|---|
 | `submissions$exclude_patterns` | | Regular expressions. Keys in the submissions bucket that match any of them are never downloaded or recorded. NEON uses `2023` and `usgsrc4cast`. | submissions |
-| `submissions$known_themes_only` | `false` | If `true`, only files whose name starts with one of the target groups' themes are processed; every other file is left in the bucket untouched. Set it when the submissions bucket is shared with another challenge. | submissions |
+| `submissions$known_themes_only` | `false` | If `true`, only files named `<theme>-<YYYY-MM-DD>-<model_id>` with one of the target groups' themes are processed; every other file, freely named ones included, is left in the bucket untouched. Set it when the submissions bucket is shared with another challenge. | submissions |
 | `submissions$min_reference_date` | | Forecasts whose reference date is before this (`YYYY-MM-DD`) are not stored: bucket files named for an earlier date are archived without being processed, and rows with an earlier `reference_datetime` are dropped. | submissions |
 | `submissions$use_bucket` | `true` | Read the submissions bucket. Set `false` to take submissions only from git repositories (see `submissions$repos`); the bucket's credentials are then not needed. | submissions |
 | `submissions$bucket$strict_from` | | A date (`YYYY-MM-DD`). Before it, bucket files from models that are not registered are processed (with a note to register), and old-format files (no `duration`, `model_id`, `reference_datetime` or `site_id` column) are accepted and filled in. From it, unregistered models are skipped and old-format files are invalid. Unset means the lenient rules always apply. Repository submissions are strict from the start. See [operations.md](operations.md#submissions-from-git-repositories). | submissions |
@@ -101,8 +101,16 @@ secrets, which the workflows expose as the environment variables named above.
 | `submissions$repos$max_files_per_repo` | `100` | Most new files read from one repository in a run (by path); the rest follow in the next runs. | submissions |
 | `submissions$results_max_rows` | `200` | Rows kept in each model's published results file (`<forecasts_bucket>/submission_results/<model_id>.csv`), which says what happened to each submitted file. | submissions |
 
-A submission file must be named `<theme>-<YYYY-MM-DD>-<model_id>.csv` or `.csv.gz`.
-Files that are not are archived to `raw/` and recorded without being processed.
+A submission file can have any name ending in `.csv`, `.csv.gz` or `.parquet`, in the
+bucket as in a repository: the forecast is identified by its `model_id` and
+`reference_datetime` columns. A bucket file may still be named
+`<theme>-<YYYY-MM-DD>-<model_id>`: such a name is checked before the file is read
+(`min_reference_date`, the model's registration), and only such a file can be in the old
+format, without the `model_id`, `reference_datetime` or `duration` columns, until
+`submissions$bucket$strict_from`. With `submissions$known_themes_only`, bucket files must
+use that name. A file of another type is archived to `raw/` and recorded without being
+processed. A file uploaded again under the same name with new content is read again,
+and only the forecasts not stored yet are kept from it.
 `?challengeci::validate_forecast` lists the format rules.
 
 ## Sites

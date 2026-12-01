@@ -8,7 +8,8 @@ plan_submissions(
   keys,
   processed,
   exclude_patterns = character(),
-  themes = NULL
+  themes = NULL,
+  etags = NULL
 )
 }
 \arguments{
@@ -22,10 +23,14 @@ never downloaded or recorded (\code{submissions$exclude_patterns} in the
 config).}
 
 \item{themes}{If given, only keys whose file name starts with one of these
-themes (\verb{<theme>-<date>-<model_id>}) are downloaded; all others are left
-alone like excluded ones. Set from the target groups' themes when the
-config has \code{submissions$known_themes_only: true}, so that challenges can
-share a submissions bucket.}
+themes (\verb{<theme>-<date>-<model_id>}) are downloaded; all others, freely
+named files included, are left alone like excluded ones. Set from the target
+groups' themes when the config has \code{submissions$known_themes_only: true}, so
+that challenges can share a submissions bucket.}
+
+\item{etags}{The objects' ETags, in the order of \code{keys} (from the listing). A
+key whose \code{key@etag} token is in \code{processed} is done; the same key with
+another ETag (new content under the same name) is new. \code{NULL}: keys only.}
 }
 \value{
 A list with \code{download} (new keys), \code{stale} (processed keys still in
@@ -39,4 +44,6 @@ plan_submissions(c("a.csv", "b.csv", "old-2023.csv"), processed = "a.csv",
                  exclude_patterns = "2023")
 plan_submissions(c("lakes-2026-01-01-m.csv", "aquatics-2026-01-01-m.csv"),
                  processed = character(), themes = "lakes")
+# forecast.csv was processed, then uploaded again with new content.
+plan_submissions("forecast.csv", processed = "forecast.csv@abc", etags = "def")
 }

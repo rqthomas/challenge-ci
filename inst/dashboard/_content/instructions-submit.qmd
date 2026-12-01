@@ -48,7 +48,7 @@ models:
     model_type: process-based
 ', fence, '
 
-2)  Commit each forecast to the `forecasts/` folder as a `.csv` or `.csv.gz` file. **The file name does not matter**: we read the `model_id` and `reference_datetime` columns in the file, so one file can hold several variables, and the same file can go to every challenge that lists your model. Each challenge keeps only the rows that belong to it, those with its variables, durations and sites, and tells you how many it dropped.
+2)  Commit each forecast to the `forecasts/` folder as a `.csv`, `.csv.gz` or `.parquet` file. **The file name does not matter**: we read the `model_id` and `reference_datetime` columns in the file, so one file can hold several variables, and the same file can go to every challenge that lists your model. Each challenge keeps only the rows that belong to it, those with its variables, durations and sites, and tells you how many it dropped.
 3)  ', register_step, '
 
 ##### Describing your model {#describing-your-model}
@@ -57,12 +57,14 @@ Each model in `challenge-model.yaml` answers these questions. The answers become
 
 ', model_questions_table, '
 
-A forecast needs the columns `model_id`, `reference_datetime`, `datetime`, `site_id`, `variable`, `duration`, `family`, `parameter` and `prediction`. An optional `project_id` column labels the challenge a row is for; leave it out for rows meant for every challenge that lists your model. If a forecast for the same model, reference date, variable and duration is already stored, the first one is kept and the repeated rows are dropped. A file is read the first time we see it, and later edits to it are ignored. We check each new file and publish the result, including the reason when a file is rejected, at `', results_url, '`.
+A forecast needs the columns `model_id`, `reference_datetime`, `datetime`, `site_id`, `variable`, `duration`, `family`, `parameter` and `prediction`. An optional `project_id` column labels the challenge a row is for; leave it out for rows meant for every challenge that lists your model. If a forecast for the same model, reference date, variable and duration is already stored, the first one is kept and the repeated rows are dropped. A file is read again when its contents change, and only the forecasts not stored yet are kept. We check each new file and publish the result, including the reason when a file is rejected, at `', results_url, '`.
 ', example_link, sep = '')
 }
 if (use_bucket) {
   cat(if (use_github) '\n#### Upload to the submissions bucket\n\n' else '',
-      if (use_github) paste0('If your registration says your forecasts go to the bucket, name each file `<theme>-<YYYY-MM-DD>-<model_id>.csv.gz`, for example `', example_theme, '-2026-01-01-my_model.csv.gz`, and upload it.\n\n') else '',
+      if (use_github) 'If your registration says your forecasts go to the bucket, upload each file there. ' else '',
+      if (isTRUE(cfg$submissions$known_themes_only)) paste0('Name each file `<theme>-<YYYY-MM-DD>-<model_id>`, for example `', example_theme, '-2026-01-01-my_model.csv.gz`. ') else 'Any file name ending in `.csv`, `.csv.gz` or `.parquet` works: we read the `model_id` and `reference_datetime` columns in the file. Use a new name for each forecast, or the same name again: a file uploaded again with new content is read again. ',
+      '\n\n',
       'Upload the file to the `', cfg$submissions_bucket, '` bucket at `https://',
       cfg$submissions_endpoint, '` with any S3 client. If you need upload access, email ',
       settings$contact_email, '.\n', sep = '')

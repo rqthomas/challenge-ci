@@ -2,6 +2,8 @@
 
 Usage:  challenge check-forecast forecasts/my_forecast.csv.gz [--challenge CONFIG ...]
 
+A forecast is a .csv, .csv.gz or .parquet file (parquet needs pyarrow, the [parquet] extra).
+
 Checks the things a challenge rejects a file for: the columns it needs, one model, dates
 after each reference date, missing predictions, one family, the parameters of the family
 and duplicate rows. The file name does not matter: a challenge identifies a forecast by its
@@ -18,6 +20,7 @@ Exit status 0 means no problem was found; 1 means there was one (printed). Needs
 pyyaml.
 """
 import argparse
+import re
 import sys
 
 import pandas as pd
@@ -28,10 +31,31 @@ from .settings import load_text, relative_to, settings
 NEED = ["model_id", "reference_datetime", "datetime", "duration", "site_id", "variable",
         "family", "parameter", "prediction"]
 
+# The file types a challenge reads as forecasts (the engine's is_submission_file()).
+FORECAST_FILE = re.compile(r"\.(csv|csv\.gz|parquet)$")
+
+
+def read_forecast(path, columns=None):
+    """Read a forecast file: parquet, or a CSV (.csv or .csv.gz), told by the name.
+
+    Parquet needs pyarrow (the [parquet] extra)."""
+    if str(path).endswith(".parquet"):
+        try:
+            return pd.read_parquet(path, columns=columns)
+        except ImportError:
+            sys.exit("Reading a parquet forecast needs pyarrow: "
+                     "pip install \"challenge-tools[parquet] @ ...\" (or pip install pyarrow).")
+    return pd.read_csv(path, usecols=columns)
+
+
+def utc(column):
+    """Dates and date-times as UTC; a value without a time zone is taken to be UTC."""
+    return pd.to_datetime(column, utc=True)
+
 
 def check(path):
     """Return (summary, problems, forecast) for one forecast file."""
-    d = pd.read_csv(path)
+    d = read_forecast(path)
     missing = [c for c in NEED if c not in d.columns]
     if missing:
         return "", [f"missing columns: {missing}"], d
@@ -39,8 +63,8 @@ def check(path):
     problems = []
     if d["model_id"].nunique() != 1:
         problems.append(f"one model_id per file, found {list(d['model_id'].unique())}")
-    reference = pd.to_datetime(d["reference_datetime"])
-    if (pd.to_datetime(d["datetime"]) <= reference).any():
+    reference = utc(d["reference_datetime"])
+    if (utc(d["datetime"]) <= reference).any():
         problems.append("datetime must be after its reference_datetime")
     if d["prediction"].isna().any():
         problems.append("prediction has missing values")

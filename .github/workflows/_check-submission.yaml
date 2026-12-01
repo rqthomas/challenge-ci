@@ -66,7 +66,7 @@ jobs:
             files=$(git diff --name-only --diff-filter=AM "$from" HEAD -- "$FOLDER")
           fi
           status=0
-          for file in $(echo "$files" | grep -E '\.csv(\.gz)?$' || true); do
+          for file in $(echo "$files" | grep -E '\.(csv|csv\.gz|parquet)$' || true); do
             echo "::group::$file"
             challenge check-forecast "$file" || status=1
             echo "::endgroup::"

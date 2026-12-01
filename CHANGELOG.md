@@ -23,12 +23,45 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Bucket file names are free too.** A file in the submissions bucket no longer has to be
+  named `<theme>-<YYYY-MM-DD>-<model_id>`: like a repository file, it is identified by its
+  `model_id` and `reference_datetime` columns, and who may submit it (the registry's
+  `location`) is checked from the `model_id` in it once it is read. A model that may not use
+  the bucket is skipped and not recorded or archived, so registering it makes the file
+  readable. The old name still works: it is checked before download (`min_reference_date`,
+  registration), and only such a file can be in the old format (no `model_id`,
+  `reference_datetime` or `duration` column) before `strict_from`.
+  `submissions$known_themes_only` still needs the old name, since it chooses files by it.
+- **A file is known by its name and its content.** The processed-submissions record now
+  holds every file by key and SHA (a repository file's blob SHA, a bucket object's ETag,
+  which the `sha` column of the record and of the published results now carries for the
+  bucket). A file whose content changes under the same name, such as a `forecast.csv`
+  uploaded every day, is read again; the first forecast stored for each model, reference
+  date, variable and duration still wins, so only what is new is kept. Before, a processed
+  or invalid file was never read again, and a bucket upload reusing a processed name was
+  deleted unread. Record rows written before (no SHA) still hold their key.
+  `plan_submissions()` gains `etags`.
+- **A forecast can be a parquet file.** The submissions stage reads `.csv`, `.csv.gz` and
+  `.parquet` forecasts, from a repository (any file name) and from the bucket
+  (`<theme>-<YYYY-MM-DD>-<model_id>.parquet`). A parquet file keeps its column types; a
+  `datetime` or `reference_datetime` written as text is read as in a CSV. It is read with
+  DuckDB, so no new dependency. A file that cannot be read as its type (a damaged file, a
+  CSV named `.parquet`) is `invalid`, with the reason, instead of stopping the file's
+  processing. New `is_submission_file()`. `challenge check-forecast` and `challenge cleanup`
+  read parquet forecasts too (with pyarrow, the `[parquet]` extra, which the check workflow
+  installs), and the check workflow checks `.parquet` files. Date comparisons in
+  `check-forecast` are now in UTC, so a typed date-time and a plain date compare. Copy the
+  updated `inst/issue_forms/register-forecast-repo.yml` (it names the three types).
 - Fixed: the baselines workflow failed with "Matrix vector 'group' does not contain any
   values" for a challenge that lists its baselines by variable in `group_vars` (the
   template does): the config job read only a group's own `baselines` list. It now reads
   them as `resolve_target_groups()` does (`schedule` defaults to `daily`). The baselines
   and targets jobs are skipped, not failed, when no group has anything to run (for
   example no weekly baselines on a Sunday).
+- Fixed: a submissions run in which registered repositories had no new files warned
+  "Could not publish the results for ...: Columns `rows_kept` and `rows_dropped` don't
+  exist" and published nothing for them. Registration rows now carry the two columns
+  (empty), and publishing fills in any column a row lacks.
 - **`challenge-tools`: the helpers of a submitting repository are a package.** New `tools/python/` holds a
   Python package with the `challenge` command (`check-forecast`, `check-model`, `cleanup`, `settings`)
   and readers for the challenge's targets (`challenge_tools.s3.read_table`), moved out of the example

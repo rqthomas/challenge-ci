@@ -16,8 +16,11 @@ All but \code{file} are \code{NA} when the name does not follow the pattern or t
 date is not a real date.
 }
 \description{
-Submissions are named \verb{<theme>-<YYYY-MM-DD>-<model_id>.<ext>}, e.g.
-\code{aquatics-2024-03-01-climatology.csv.gz}. The model id may contain dashes.
+File names are free, but a bucket file may be named
+\verb{<theme>-<YYYY-MM-DD>-<model_id>.<ext>}, e.g.
+\code{aquatics-2024-03-01-climatology.csv.gz} (the challenge's baselines are). Such a
+name dates and owns the file before it is read, and lets an old-format file be
+filled in (see \code{\link[=process_submission]{process_submission()}}). The model id may contain dashes.
 Only the file name is used, so keys under a prefix (\code{folder/aquatics-...})
 parse the same way.
 }

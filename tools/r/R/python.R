@@ -50,7 +50,7 @@ run_challenge <- function(args, python = tools_python(), ...) {
 #' Runs `challenge check-forecast`: the columns the challenge needs, one model, dates, the family's
 #' parameters, duplicates, and the rows the challenge would keep and drop. The report is printed.
 #'
-#' @param file The forecast file (`.csv` or `.csv.gz`).
+#' @param file The forecast file (`.csv`, `.csv.gz` or `.parquet`; parquet needs pyarrow).
 #' @param challenge The challenge's configuration (a path or an address), repeated for each challenge
 #'   the file goes to. Default: the one in `challenge.yaml`.
 #' @param python The Python to use, see [tools_python()].

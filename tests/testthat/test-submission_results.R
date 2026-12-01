@@ -65,3 +65,26 @@ test_that("a publishing failure is a warning, not an error", {
 test_that("no rows publishes nothing", {
   expect_length(write_submission_results(test_config(), empty_results()), 0)
 })
+
+test_that("registration rows alone are published, with empty row counts", {
+  # A run in which registered repositories had no new files returns only their
+  # registration rows; publishing them failed ("Columns `rows_kept` and
+  # `rows_dropped` don't exist").
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  stub_published(empty_published())
+  new <- dplyr::bind_rows(
+    registration_row("github.com/o/r", "registered", "", sha = "s1", model_ids = "m1"),
+    registration_row("github.com/o/q", "registered", "", sha = "s2", model_ids = "m2")
+  )
+  expect_true(all(c("rows_kept", "rows_dropped") %in% names(new)))
+  written <- expect_no_warning(suppressMessages(write_submission_results(test_config(), new)))
+  expect_equal(basename(written), c("m1.csv", "m2.csv"))
+  m1 <- readr::read_csv(file.path(dry_run_dir(), written[1]),
+                        col_types = readr::cols(.default = "c"))
+  expect_equal(m1$status, "registered")
+  expect_true(is.na(m1$rows_kept) && is.na(m1$rows_dropped))
+
+  # Rows from any other builder that lack the counts are published too.
+  bare <- dplyr::select(new, -"rows_kept", -"rows_dropped")
+  expect_no_warning(suppressMessages(write_submission_results(test_config(), bare)))
+})

@@ -76,17 +76,19 @@ write_manifest <- function(cfg, record) {
 
 #' What the record stops from being looked at again
 #'
-#' A file that was processed or found invalid is not looked at again, whatever
-#' happens to it later (the first version of a path wins). A file that was
-#' `skipped` because nothing in it belongs to this challenge is looked at again
-#' if it is edited, so its token is the key plus the file's SHA. The bucket
-#' has no SHA before download, so its skipped files are held by key.
+#' A file is held by its path and its content: the token is the key plus the
+#' file's SHA (a repository's git blob SHA, a bucket object's ETag). A file whose
+#' content changes under the same name (an edited file, or a bucket upload that
+#' reuses a name such as `forecast.csv`) is therefore read again, whatever its
+#' status was; only the units (model, reference date, variable, duration) not
+#' stored yet are kept from it, see [process_submission()]. A row with no SHA
+#' (records written before SHAs were kept) holds its key whatever the content.
 #'
 #' @param record From [read_manifest()].
 #' @return A character vector of tokens: `key`, or `key@sha`.
 #' @export
 manifest_tokens <- function(record) {
-  by_sha <- record$status %in% "skipped" & !is.na(record$sha)
+  by_sha <- !is.na(record$sha) & nzchar(record$sha)
   # (paste0() of empty vectors is "@", not nothing.)
   held_by_sha <- character()
   if (any(by_sha)) held_by_sha <- paste0(record$key[by_sha], "@", record$sha[by_sha])
@@ -210,10 +212,13 @@ rebuild_unit_record <- function(cfg, path = "processed_submissions_units.csv") {
 #'   never downloaded or recorded (`submissions$exclude_patterns` in the
 #'   config).
 #' @param themes If given, only keys whose file name starts with one of these
-#'   themes (`<theme>-<date>-<model_id>`) are downloaded; all others are left
-#'   alone like excluded ones. Set from the target groups' themes when the
-#'   config has `submissions$known_themes_only: true`, so that challenges can
-#'   share a submissions bucket.
+#'   themes (`<theme>-<date>-<model_id>`) are downloaded; all others, freely
+#'   named files included, are left alone like excluded ones. Set from the target
+#'   groups' themes when the config has `submissions$known_themes_only: true`, so
+#'   that challenges can share a submissions bucket.
+#' @param etags The objects' ETags, in the order of `keys` (from the listing). A
+#'   key whose `key@etag` token is in `processed` is done; the same key with
+#'   another ETag (new content under the same name) is new. `NULL`: keys only.
 #' @return A list with `download` (new keys), `stale` (processed keys still in
 #'   the bucket, to delete) and `n_excluded`.
 #' @export
@@ -222,17 +227,23 @@ rebuild_unit_record <- function(cfg, path = "processed_submissions_units.csv") {
 #'                  exclude_patterns = "2023")
 #' plan_submissions(c("lakes-2026-01-01-m.csv", "aquatics-2026-01-01-m.csv"),
 #'                  processed = character(), themes = "lakes")
+#' # forecast.csv was processed, then uploaded again with new content.
+#' plan_submissions("forecast.csv", processed = "forecast.csv@abc", etags = "def")
 plan_submissions <- function(keys, processed, exclude_patterns = character(),
-                             themes = NULL) {
+                             themes = NULL, etags = NULL) {
   excluded <- rep(FALSE, length(keys))
   for (pattern in exclude_patterns) excluded <- excluded | grepl(pattern, keys)
   if (!is.null(themes)) {
     excluded <- excluded | !parse_submission_filename(keys)$theme %in% themes
   }
-  wanted <- keys[!excluded]
+  done <- keys %in% processed
+  if (!is.null(etags)) {
+    has_etag <- !is.na(etags) & nzchar(etags)
+    done <- done | (has_etag & paste0(keys, "@", etags) %in% processed)
+  }
   list(
-    download = setdiff(wanted, processed),
-    stale = intersect(keys, processed),
+    download = unique(keys[!excluded & !done]),
+    stale = unique(keys[done]),
     n_excluded = sum(excluded)
   )
 }
@@ -247,6 +258,10 @@ plan_submissions <- function(keys, processed, exclude_patterns = character(),
 #' A model that is not registered at all is processed with a note to register
 #' until `strict`, and skipped after.
 #'
+#' File names are free, so a key may not give a model id (`model_id` is `NA`):
+#' such a file is planned for processing, and the same rules are applied to the
+#' `model_id` in it once it is read (the `owner` of [process_submission()]).
+#'
 #' @param keys Bucket keys.
 #' @param models Registered models with `model_id`, `location` and `repo`, from
 #'   [load_registry()]. `NULL` when the challenge has no registry; every file is
@@ -258,10 +273,15 @@ plan_submissions <- function(keys, processed, exclude_patterns = character(),
 #'   should register).
 #' @export
 plan_bucket_ownership <- function(keys, models, baseline_ids = character(), strict = FALSE) {
-  model_id <- parse_submission_filename(keys)$model_id
-  out <- tibble::tibble(key = keys, model_id = model_id, action = rep("process", length(keys)),
+  out <- bucket_ownership(parse_submission_filename(keys)$model_id, models, baseline_ids, strict)
+  tibble::add_column(out, key = keys, .before = 1)
+}
+
+# The ownership rules of plan_bucket_ownership() for model ids (NA: not known yet).
+bucket_ownership <- function(model_id, models, baseline_ids = character(), strict = FALSE) {
+  out <- tibble::tibble(model_id = model_id, action = rep("process", length(model_id)),
                         reason = NA_character_, registered = NA, note = NA_character_)
-  if (is.null(models) || length(keys) == 0) return(out)
+  if (is.null(models) || length(model_id) == 0) return(out)
 
   location <- models$location[match(model_id, models$model_id)]
   repo <- models$repo[match(model_id, models$model_id)]
@@ -304,13 +324,23 @@ bucket_is_strict <- function(cfg, today = Sys.Date()) {
 #' and summaries under `out_dir` (in `parquet/` and `summaries/`) ready to
 #' upload.
 #'
+#' File names are free: a forecast is identified by its `model_id` and
+#' `reference_datetime` columns. A bucket file may still be named
+#' `<theme>-<YYYY-MM-DD>-<model_id>`; such a name is then checked before the file is
+#' read (a reference date before `submissions$min_reference_date` is skipped, and a
+#' `model_id` column must agree with the name), and only such a file can be in the
+#' old format, whose missing columns are filled in from the name.
+#'
 #' `context` says where the file came from:
-#' * `route`: `"bucket"` (the file name must be `<theme>-<date>-<model_id>`, and
-#'   a `model_id` column must agree with it) or `"repo"` (the name is free; the
-#'   forecast is identified by its columns);
+#' * `route`: `"bucket"` or `"repo"`;
 #' * `name`: the file's name or key (default: the file name of `path`);
 #' * `allowed`: the model ids the file may hold (default: any);
-#' * `legacy`: accept the old format, see [validate_forecast()];
+#' * `owner`: for a bucket file whose name does not give its model, a function of
+#'   the file's `model_id` returning a list with `action` (`"process"` or
+#'   `"skip"`), `reason` and `note`, as a row of [plan_bucket_ownership()]; a
+#'   file it skips is returned with `record = FALSE`;
+#' * `legacy`: accept the old format (for a file with an old-style name), see
+#'   [validate_forecast()];
 #' * `max_bytes`: the largest file accepted;
 #' * `rules`: from [submission_rules()] (default: read from `cfg`);
 #' * `units`: the stored units, see [read_units()]; rows of a unit already
@@ -327,8 +357,9 @@ bucket_is_strict <- function(cfg, today = Sys.Date()) {
 #' @return A list with `status` and `reason`, and `warnings` (the validation
 #'   warnings, joined), `model_id`, `rows_kept`, `rows_dropped` and `units` (the
 #'   units written) when the file was read. `status` is `"processed"`, or
-#'   `"invalid"` (failed validation) or `"skipped"` (a file name, type or date
-#'   that is not processed, or nothing in the file to store). Errors are raised,
+#'   `"invalid"` (failed validation) or `"skipped"` (a file type or date that is
+#'   not processed, a model that may not use the bucket, or nothing in the file to
+#'   store; `record = FALSE` when the file should not be recorded). Errors are raised,
 #'   not returned, so a failure can be retried on the next run.
 #' @export
 process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
@@ -357,21 +388,30 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
   }
 
   info <- parse_submission_filename(name)
-  if (!grepl("\\.csv(\\.gz)?$", name)) {
+  if (!is_submission_file(name)) {
     extension <- sub("^[^.]*\\.", "", basename(name))
     return(skipped(paste0(".", extension, " files are not accepted")))
   }
-  if (route == "bucket") {
-    if (is.na(info$model_id)) {
-      return(skipped("name is not <theme>-<YYYY-MM-DD>-<model_id>.<ext>"))
-    }
+  # File names are free. A bucket file named <theme>-<YYYY-MM-DD>-<model_id> is
+  # dated and owned by its name before it is read, and only such a file can be in
+  # the old format (its missing columns are filled in from the name).
+  named <- !is.na(info$model_id)
+  if (!named) legacy <- FALSE
+  if (route == "bucket" && named) {
     min_date <- config_get(cfg, "submissions", "min_reference_date", default = NA)
     if (!is.na(min_date) && as.Date(info$reference_datetime) < as.Date(min_date)) {
       return(skipped(paste("reference date before", min_date)))
     }
   }
 
-  fc <- read_submission(path)
+  fc <- tryCatch(read_submission(path), error = function(e) e)
+  if (inherits(fc, "error")) {
+    # A damaged file, or one that is not what its name says (e.g. a CSV named .parquet).
+    why <- strsplit(conditionMessage(fc), "\n", fixed = TRUE)[[1]][1]
+    return(invalid(paste0("the file could not be read as ",
+                          if (grepl("\\.parquet$", name)) "parquet" else "CSV", ": ",
+                          substr(why, 1, 200))))
+  }
   problems <- validate_forecast(fc, cfg, legacy = legacy)
   for (i in seq_len(nrow(problems))) {
     cli::cli_inform(c("!" = "{problems$severity[i]}: {problems$message[i]}"))
@@ -392,6 +432,15 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
   if (!is.null(context$allowed) && !model_id %in% context$allowed) {
     return(invalid(paste0("model_id ", model_id, " is not listed for this folder in ",
                           challenge_model_file), paste(warned, collapse = "; ")))
+  }
+  # A bucket file whose name does not give its model: who owns it is decided now,
+  # from the model_id in it, by the same rules as for a name (see
+  # plan_bucket_ownership()). A file skipped for this is not recorded, so
+  # registering the model makes it readable again.
+  if (is.function(context$owner)) {
+    own <- context$owner(model_id)
+    if (own$action == "skip") return(skipped(own$reason, model_id = model_id, record = FALSE))
+    if (!is.na(own$note)) warned <- c(warned, own$note)
   }
 
   n_rows <- nrow(fc)
@@ -451,8 +500,9 @@ store_submission <- function(cfg, local, key, out_dir, time_stamp, context = lis
                bucket_uri(cfg, "summaries_bucket", "summaries", scheme = "remote"))
     if (!is.null(context$units)) units_add(context$units, outcome$units)
   }
-  # A file over the size limit is reported but not archived.
-  if (file.size(local) <= (context$max_bytes %||% Inf)) {
+  # A file over the size limit is reported but not archived, nor one that is not
+  # recorded (it is read again on every run until its model is registered).
+  if (file.size(local) <= (context$max_bytes %||% Inf) && !isFALSE(outcome$record)) {
     upload_file(local, bucket_uri(cfg, "forecasts_bucket", "raw",
                                   paste0("T", time_stamp, "_", gsub("/", "_", key)),
                                   scheme = "remote"))
@@ -514,7 +564,7 @@ handle_submission <- function(cfg, state, key, source, sha, model_id, fetch, con
     store_submission(cfg, local, key, out_dir, state$time_stamp, context),
     error = function(e) list(status = "failed", reason = conditionMessage(e))
   )
-  if (result$status != "failed") {
+  if (result$status != "failed" && !isFALSE(result$record)) {
     record_add(state, key, if (record_sha) sha else NA_character_, result$status)
     state$pending <- state$pending + 1L
     if (delete_after) state$delete_queue <- c(state$delete_queue, key)
@@ -688,12 +738,19 @@ process_bucket_submissions <- function(cfg, state) {
   }
   delete <- isTRUE(config_get(cfg, "submissions", "bucket", "delete_processed", default = TRUE))
 
-  keys <- remote_files(paste0(submissions_alias, "/", bucket))$key
+  listing <- remote_files(paste0(submissions_alias, "/", bucket))
+  keys <- listing$key
+  # A file is known by its key and its ETag, so a name used again for new content
+  # (forecast.csv every day) is read again; see manifest_tokens().
+  # A store that gives no ETag: the key alone, as in records without SHAs.
+  if (!"etag" %in% names(listing)) listing$etag <- rep(NA_character_, nrow(listing))
+  etag_of <- rlang::set_names(listing$etag, listing$key)
   plan <- plan_submissions(
     keys, manifest_tokens(state$record),
     exclude_patterns = unlist(config_get(cfg, "submissions", "exclude_patterns",
                                          default = character())),
-    themes = if (isTRUE(cfg$submissions$known_themes_only)) challenge_themes(cfg)
+    themes = if (isTRUE(cfg$submissions$known_themes_only)) challenge_themes(cfg),
+    etags = listing$etag
   )
   log_step(
     "{length(keys)} object{?s} in the bucket: {plan$n_excluded} excluded, ",
@@ -704,12 +761,13 @@ process_bucket_submissions <- function(cfg, state) {
   if (delete) state$delete_queue <- c(state$delete_queue, plan$stale)
 
   strict <- bucket_is_strict(cfg)
-  ownership <- plan_bucket_ownership(
-    plan$download,
-    models = if (repos_enabled(cfg)) state$registry$models,
-    baseline_ids = baseline_model_ids(cfg),
-    strict = strict
-  )
+  models <- if (repos_enabled(cfg)) state$registry$models
+  ownership <- plan_bucket_ownership(plan$download, models = models,
+                                     baseline_ids = baseline_model_ids(cfg), strict = strict)
+  # For a file whose name does not give its model: the same rules, once it is read.
+  owner <- function(model_id) {
+    as.list(bucket_ownership(model_id, models, baseline_model_ids(cfg), strict))
+  }
   rows <- list()
   skipped <- ownership[ownership$action == "skip", ]
   if (nrow(skipped) > 0) {
@@ -721,11 +779,15 @@ process_bucket_submissions <- function(cfg, state) {
   for (i in seq_len(nrow(todo))) {
     key <- todo$key[i]
     context <- list(route = "bucket", name = key, legacy = !strict,
-                    allowed = if (isTRUE(todo$registered[i])) todo$model_id[i])
+                    allowed = if (isTRUE(todo$registered[i])) todo$model_id[i],
+                    owner = if (is.na(todo$model_id[i])) owner)
+    etag <- unname(etag_of[key])
+    has_etag <- !is.na(etag) && nzchar(etag)
     rows[[length(rows) + 1]] <- handle_submission(
-      cfg, state, key, source = "bucket", sha = NA_character_, model_id = todo$model_id[i],
+      cfg, state, key, source = "bucket", sha = if (has_etag) etag else NA_character_,
+      model_id = todo$model_id[i],
       fetch = function(local) remote_download(public_key(key), local),
-      context = context, record_sha = FALSE, delete_after = delete, note = todo$note[i]
+      context = context, record_sha = has_etag, delete_after = delete, note = todo$note[i]
     )
   }
   flush_state(cfg, state)

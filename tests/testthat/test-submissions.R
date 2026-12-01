@@ -9,9 +9,68 @@ test_that("plan_submissions() skips processed and excluded keys", {
 
 write_submission <- function(fc, name) {
   path <- file.path(withr::local_tempdir(.local_envir = parent.frame()), name)
-  readr::write_csv(fc, path)
+  if (grepl("\\.parquet$", name)) write_test_parquet(fc, path) else readr::write_csv(fc, path)
   path
 }
+
+# Write `fc` as a parquet file, as a participant's tool would (DuckDB here; any writer works).
+write_test_parquet <- function(fc, path) {
+  conn <- local_duckdb()
+  DBI::dbWriteTable(conn, "fc", as.data.frame(fc))
+  DBI::dbExecute(conn, paste0("COPY fc TO ", DBI::dbQuoteString(conn, path), " (FORMAT parquet)"))
+  invisible(path)
+}
+
+test_that("a forecast can be a .csv, .csv.gz or .parquet file, and reads the same", {
+  expect_equal(is_submission_file(c("f.csv", "f.csv.gz", "f.parquet", "f.nc", "f.csv.zip",
+                                    "README.md", "dir.parquet/x.json")),
+               c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE))
+  fc <- example_forecast()
+  from_csv <- read_submission(write_submission(fc, "f.csv.gz"))
+  from_parquet <- read_submission(write_submission(fc, "f.parquet"))
+  expect_equal(from_parquet, from_csv, ignore_attr = TRUE)
+  expect_s3_class(from_parquet$datetime, "POSIXct")
+  expect_true(is.numeric(from_parquet$prediction))
+
+  # Dates written as text are read as a CSV's would be.
+  as_text <- dplyr::mutate(fc, datetime = format(as.Date(datetime)),
+                           reference_datetime = format(reference_datetime, "%Y-%m-%dT%H:%M:%SZ"))
+  text <- read_submission(write_submission(as_text, "f.parquet"))
+  expect_s3_class(text$datetime, "Date")
+  expect_s3_class(text$reference_datetime, "POSIXct")
+  expect_equal(nrow(validate_forecast(text, test_config())), 0)
+})
+
+test_that("a parquet submission is processed like the CSV", {
+  skip_if_not_installed("score4cast")
+  cfg <- test_config()
+  run <- function(name, fc = example_forecast()) {
+    suppressMessages(process_submission(write_submission(fc, name), cfg, withr::local_tempdir(),
+                                        context = list(route = "repo", allowed = "my-model")))
+  }
+  csv <- run("forecast.csv")
+  parquet <- run("forecast.parquet")
+  expect_equal(parquet$status, "processed")
+  expect_equal(parquet$rows_kept, csv$rows_kept)
+  expect_equal(parquet$units, csv$units)
+
+  # A bucket file named in the bucket's pattern works too.
+  res <- suppressMessages(process_submission(
+    write_submission(example_forecast(), "lakes-2024-03-01-my-model.parquet"), cfg,
+    withr::local_tempdir()))
+  expect_equal(res$status, "processed")
+})
+
+test_that("a file that cannot be read as its type is invalid, with the reason", {
+  cfg <- test_config()
+  not_parquet <- file.path(withr::local_tempdir(), "forecast.parquet")
+  readr::write_csv(example_forecast(), not_parquet)    # a CSV named .parquet
+  res <- suppressMessages(process_submission(not_parquet, cfg, withr::local_tempdir(),
+                                             context = list(route = "repo")))
+  expect_equal(res$status, "invalid")
+  expect_match(res$reason, "could not be read as parquet")
+  expect_lte(nchar(res$reason), 260)
+})
 
 test_that("a valid submission is written as parquet and summaries", {
   skip_if_not_installed("score4cast")
@@ -43,9 +102,57 @@ test_that("files that cannot be processed are skipped with a reason", {
     expect_equal(res$status, "skipped")
     res$reason
   }
-  expect_match(skip_reason("my forecast.csv"), "name")
-  expect_match(skip_reason("lakes-2024-03-01-m.parquet"), "parquet")
+  expect_match(skip_reason("lakes-2024-03-01-m.nc"), "\\.nc files are not accepted")
+  # An old-style name dates the file before it is read.
   expect_match(skip_reason("lakes-2023-12-31-m.csv"), "before 2024-01-01")
+})
+
+test_that("a bucket file can have any name; only an old-style name allows the old format", {
+  skip_if_not_installed("score4cast")
+  cfg <- test_config()
+  run <- function(fc, name, ...) {
+    suppressMessages(process_submission(write_submission(fc, name), cfg, withr::local_tempdir(),
+                                        context = list(route = "bucket", ...)))
+  }
+  res <- run(example_forecast(), "my forecast, final.csv")
+  expect_equal(res$status, "processed")
+  expect_equal(res$model_id, "my-model")
+
+  # The old format (no duration column) is filled in from an old-style name only.
+  old <- dplyr::select(example_forecast(), -"duration")
+  expect_equal(run(old, "lakes-2024-03-01-my-model.csv", legacy = TRUE)$status, "processed")
+  free <- run(old, "forecast.csv", legacy = TRUE)
+  expect_equal(free$status, "invalid")
+  expect_match(free$reason, "duration")
+
+  # The model in a freely named file is checked once it is read.
+  owner <- function(model_id) {
+    list(action = "skip", reason = paste0("model_id ", model_id, " submits from a repository"),
+         note = NA_character_)
+  }
+  refused <- run(example_forecast(), "forecast.csv", owner = owner)
+  expect_equal(refused$status, "skipped")
+  expect_match(refused$reason, "my-model submits from a repository")
+  expect_false(refused$record)
+  note <- function(model_id) list(action = "process", reason = NA, note = "please register")
+  expect_match(run(example_forecast(), "forecast.csv", owner = note)$warnings, "please register")
+})
+
+test_that("a name used again for new content is read again", {
+  record <- tibble::tibble(key = "forecast.csv", sha = "etag1", status = "processed")
+  tokens <- manifest_tokens(record)
+  same <- plan_submissions("forecast.csv", tokens, etags = "etag1")
+  expect_equal(same$download, character())
+  expect_equal(same$stale, "forecast.csv")             # deleted, as before
+  new <- plan_submissions("forecast.csv", tokens, etags = "etag2")
+  expect_equal(new$download, "forecast.csv")
+  expect_equal(new$stale, character())                 # new content is never deleted unread
+  # A record row without a SHA (written before they were kept) holds its key.
+  old <- tibble::tibble(key = "forecast.csv", sha = NA_character_, status = "processed")
+  expect_equal(plan_submissions("forecast.csv", manifest_tokens(old), etags = "e")$download,
+               character())
+  # A store that lists no ETags: keys only.
+  expect_equal(plan_submissions("forecast.csv", tokens)$download, "forecast.csv")
 })
 
 test_that("plan_submissions() can keep to the challenge's own themes", {
@@ -131,7 +238,7 @@ test_that("a repository file has a free name but needs its columns and an allowe
 
   no_duration <- write_submission(dplyr::select(example_forecast(), -"duration"), "f.csv")
   expect_match(run(no_duration)$reason, "duration")
-  expect_equal(run(write_submission(example_forecast(), "f.parquet"))$status, "skipped")
+  expect_equal(run(write_submission(example_forecast(), "f.json"))$status, "skipped")
 })
 
 test_that("a bucket file's model_id column must agree with its name", {
@@ -262,11 +369,12 @@ test_that("a failed or unreadable file is not recorded", {
   expect_equal(nrow(state$record), 0)
 })
 
-test_that("the record keeps skipped repository files by SHA and an old record still reads", {
+test_that("the record holds files by key and SHA and an old record still reads", {
   record <- tibble::tibble(key = c("a.csv", "r/x.csv", "r/y.csv"),
                            sha = c(NA, "s1", "s2"),
                            status = c("processed", "skipped", "invalid"))
-  expect_setequal(manifest_tokens(record), c("a.csv", "r/x.csv@s1", "r/y.csv"))
+  # Every status is held by its content; a row with no SHA by its key.
+  expect_setequal(manifest_tokens(record), c("a.csv", "r/x.csv@s1", "r/y.csv@s2"))
 
   path <- withr::local_tempfile(fileext = ".csv")
   writeLines(c("key", "old1.csv", "old2.csv"), path)

@@ -7,7 +7,7 @@ several challenges (every challenge block in challenge-model.yaml), so a forecas
 here only when *each* of those challenges says it has handled *this exact file*: the same
 path with the same SHA and the status "processed" (stored) or "skipped" (nothing in it for
 that challenge, or already stored). A file a challenge has not handled yet, one it rejected,
-and one that was changed after it was handled (the challenge ignores such edits) are all
+and one that was changed after it was handled (the challenge reads it again) are all
 kept, and the reason is printed. If a list cannot be read, nothing is deleted.
 
 Run from the repository root:
@@ -40,7 +40,6 @@ import argparse
 import datetime
 import hashlib
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +48,7 @@ import pandas as pd
 import yaml
 
 from . import settings as cs
+from .check_forecast import FORECAST_FILE, read_forecast
 from .s3 import read_csv
 
 DONE = ("processed", "skipped")
@@ -84,15 +84,15 @@ def challenges_in(path="challenge-model.yaml"):
 
 
 def forecast_files(folder):
-    """The .csv and .csv.gz files in `folder`. Their names are free."""
+    """The .csv, .csv.gz and .parquet files in `folder`. Their names are free."""
     root = Path(folder)
-    return sorted(p for p in root.glob("*") if p.is_file() and re.search(r"\.csv(\.gz)?$", p.name))
+    return sorted(p for p in root.glob("*") if p.is_file() and FORECAST_FILE.search(p.name))
 
 
 def reference_date(path):
     """A forecast's reference date: the first reference_datetime in it."""
-    column = pd.read_csv(path, usecols=["reference_datetime"])["reference_datetime"]
-    return pd.to_datetime(column).dt.date.min()
+    column = read_forecast(path, columns=["reference_datetime"])["reference_datetime"]
+    return pd.to_datetime(column, utc=True).dt.date.min()
 
 
 def results_folder(spec):

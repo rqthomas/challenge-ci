@@ -2,17 +2,21 @@
 % Please edit documentation in R/forecast_format.R
 \name{read_submission}
 \alias{read_submission}
-\title{Read a submitted forecast CSV}
+\title{Read a submitted forecast}
 \usage{
 read_submission(path)
 }
 \arguments{
-\item{path}{Path to a \code{.csv} or \code{.csv.gz} file.}
+\item{path}{Path to a \code{.csv}, \code{.csv.gz} or \code{.parquet} file.}
 }
 \value{
-A tibble. Column types are guessed from up to a million rows so a
-long file of \code{NA}s does not make a column logical.
+A tibble.
 }
 \description{
-Read a submitted forecast CSV
+A \code{.csv} or \code{.csv.gz} file is read with readr, its column types guessed from up
+to a million rows so a long file of \code{NA}s does not make a column logical. A
+\code{.parquet} file is read with DuckDB and keeps the types it was written with,
+except that a \code{datetime} or \code{reference_datetime} written as text is read as
+a CSV's would be (a date, or a date-time), so the two formats give the same
+forecast.
 }

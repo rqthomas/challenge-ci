@@ -27,7 +27,7 @@ column with the model ids the file may hold.
 }
 \description{
 A pure function over the repository's file listing, so the rules can be
-tested without a git host. Only \code{.csv} and \code{.csv.gz} files under a registered
+tested without a git host. Only \code{.csv}, \code{.csv.gz} and \code{.parquet} files under a registered
 model's folder are considered, and files already in the record are left out.
 The size of a file is not known before it is fetched, so the size limit is
 applied when it is processed.

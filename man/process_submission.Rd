@@ -30,8 +30,9 @@ committed (\code{run_submissions()} passes it as \code{context$pub_datetime}).}
 A list with \code{status} and \code{reason}, and \code{warnings} (the validation
 warnings, joined), \code{model_id}, \code{rows_kept}, \code{rows_dropped} and \code{units} (the
 units written) when the file was read. \code{status} is \code{"processed"}, or
-\code{"invalid"} (failed validation) or \code{"skipped"} (a file name, type or date
-that is not processed, or nothing in the file to store). Errors are raised,
+\code{"invalid"} (failed validation) or \code{"skipped"} (a file type or date that is
+not processed, a model that may not use the bucket, or nothing in the file to
+store; \code{record = FALSE} when the file should not be recorded). Errors are raised,
 not returned, so a failure can be retried on the next run.
 }
 \description{
@@ -41,14 +42,24 @@ and summaries under \code{out_dir} (in \verb{parquet/} and \verb{summaries/}) re
 upload.
 }
 \details{
+File names are free: a forecast is identified by its \code{model_id} and
+\code{reference_datetime} columns. A bucket file may still be named
+\verb{<theme>-<YYYY-MM-DD>-<model_id>}; such a name is then checked before the file is
+read (a reference date before \code{submissions$min_reference_date} is skipped, and a
+\code{model_id} column must agree with the name), and only such a file can be in the
+old format, whose missing columns are filled in from the name.
+
 \code{context} says where the file came from:
 \itemize{
-\item \code{route}: \code{"bucket"} (the file name must be \verb{<theme>-<date>-<model_id>}, and
-a \code{model_id} column must agree with it) or \code{"repo"} (the name is free; the
-forecast is identified by its columns);
+\item \code{route}: \code{"bucket"} or \code{"repo"};
 \item \code{name}: the file's name or key (default: the file name of \code{path});
 \item \code{allowed}: the model ids the file may hold (default: any);
-\item \code{legacy}: accept the old format, see \code{\link[=validate_forecast]{validate_forecast()}};
+\item \code{owner}: for a bucket file whose name does not give its model, a function of
+the file's \code{model_id} returning a list with \code{action} (\code{"process"} or
+\code{"skip"}), \code{reason} and \code{note}, as a row of \code{\link[=plan_bucket_ownership]{plan_bucket_ownership()}}; a
+file it skips is returned with \code{record = FALSE};
+\item \code{legacy}: accept the old format (for a file with an old-style name), see
+\code{\link[=validate_forecast]{validate_forecast()}};
 \item \code{max_bytes}: the largest file accepted;
 \item \code{rules}: from \code{\link[=submission_rules]{submission_rules()}} (default: read from \code{cfg});
 \item \code{units}: the stored units, see \code{\link[=read_units]{read_units()}}; rows of a unit already

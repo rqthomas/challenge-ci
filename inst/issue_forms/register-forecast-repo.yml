@@ -15,7 +15,7 @@ body:
         Codeberg or Hugging Face) with a `challenge-model.yaml` at the top that names this
         challenge, your `model_id` and your model's metadata.
 
-        Your forecasts can be read from the repository (commit `.csv` or `.csv.gz`
+        Your forecasts can be read from the repository (commit `.csv`, `.csv.gz` or `.parquet`
         files to the folder named in `challenge-model.yaml`, such as `forecasts/`;
         file names are free) or sent to the challenge's submissions bucket.
 

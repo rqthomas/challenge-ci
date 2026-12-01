@@ -24,9 +24,8 @@
 # `reference_datetime` columns inside it. New files are found by comparing each
 # file's path with the processed-submissions record (see read_manifest()), not
 # by file dates, which the author controls. The record key is
-# `<host>/<owner>/<name>/<path>`. The first version of a path wins: a later edit
-# to a file already processed is ignored, as a re-upload of the same bucket key
-# is.
+# `<host>/<owner>/<name>/<path>`, held with the file's blob SHA: an edited file is
+# read again, and only its units not stored yet are kept (see manifest_tokens()).
 
 # The registration file every contributor repository holds.
 challenge_model_file <- "challenge-model.yaml"
@@ -225,7 +224,7 @@ read_forecast_repos <- function(cfg) {
 #' Decide which files in a repository to download
 #'
 #' A pure function over the repository's file listing, so the rules can be
-#' tested without a git host. Only `.csv` and `.csv.gz` files under a registered
+#' tested without a git host. Only `.csv`, `.csv.gz` and `.parquet` files under a registered
 #' model's folder are considered, and files already in the record are left out.
 #' The size of a file is not known before it is fetched, so the size limit is
 #' applied when it is processed.
@@ -245,7 +244,7 @@ read_forecast_repos <- function(cfg) {
 plan_repo_files <- function(tree, models, repo, blocked = character(), max_files = Inf) {
   empty <- tibble::tibble(key = character(), path = character(), sha = character(),
                           model_id = character(), allowed = list())
-  files <- tree[tree$type == "blob" & grepl("\\.csv(\\.gz)?$", tree$path), ]
+  files <- tree[tree$type == "blob" & is_submission_file(tree$path), ]
   if (nrow(files) == 0) return(empty)
 
   allowed <- lapply(files$path, function(p) {
