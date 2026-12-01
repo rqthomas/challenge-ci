@@ -58,7 +58,7 @@ jobs:
         run: echo "sunday=$([ "$(date -u +%u)" = 7 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   targets:
-    uses: eco4cast/challenge-ci/.github/workflows/_targets.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_targets.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
@@ -66,7 +66,7 @@ jobs:
   baselines:
     needs: targets
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_baselines.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_baselines.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
       schedule: daily
@@ -75,7 +75,7 @@ jobs:
   baselines_weekly:
     needs: [calendar, baselines]
     if: ${{ !cancelled() && needs.calendar.outputs.sunday == 'true' }}
-    uses: eco4cast/challenge-ci/.github/workflows/_baselines.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_baselines.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
       schedule: weekly
@@ -84,7 +84,7 @@ jobs:
   submissions:
     needs: [baselines, baselines_weekly]
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_submissions.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_submissions.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
@@ -92,7 +92,7 @@ jobs:
   bundling:
     needs: submissions
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_bundling.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_bundling.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
@@ -100,7 +100,7 @@ jobs:
   scoring:
     needs: bundling
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_scoring.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_scoring.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
@@ -108,7 +108,7 @@ jobs:
   dashboard:
     needs: scoring
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_dashboard.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_dashboard.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
@@ -116,7 +116,7 @@ jobs:
   catalog:
     needs: scoring
     if: ${{ !cancelled() }}
-    uses: eco4cast/challenge-ci/.github/workflows/_catalog.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_catalog.yaml@v0.2.0-rc.3
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets: inherit
