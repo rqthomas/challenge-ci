@@ -73,6 +73,7 @@ There are four stores. A store is an S3 endpoint plus its credentials:
 | `noaa_forecast_bucket` | | NOAA GEFS driver forecasts, one folder per stage. | drivers, catalog |
 | `model_metadata_bucket` | | One JSON file per registered model, named `<model_id>.json`. Challenges may share it, so a model registered without answers never replaces an existing file. | catalog |
 | `supporting_data_bucket` | | Observations that are not targets, such as hourly lake temperature profiles. | targets |
+| `supporting_data` | | Observations published for participants but not forecast or scored, e.g. hourly profiles beside daily targets: a list of `{name, duration, description}`. A targets script writes each with `write_supporting_data(data, cfg, name, duration)` (same columns and position rules as targets; the variables need not be configured) to `<supporting_data_bucket>/project_id=<id>/duration=<D>/<name>.parquet`, with a CSV copy; the Data page lists them. Needs `supporting_data_bucket`. | targets, dashboard |
 | `processed_submissions` | | CSV recording which submissions have been processed. It stands in for deleting them; see the comment in the config file. | submissions |
 | `scratch$endpoint` | | Host of the `scratch` store. | scoring |
 | `scratch$bucket` | | Scratch bucket and prefix. The `score_me`, `forecasts`, `scores` and `targets` folders under it are deleted at the start of each scoring run. | scoring |
@@ -92,6 +93,8 @@ secrets, which the workflows expose as the environment variables named above.
 | `submissions$use_bucket` | `true` | Read the submissions bucket. Set `false` to take submissions only from git repositories (see `submissions$repos`); the bucket's credentials are then not needed. | submissions |
 | `submissions$bucket$strict_from` | | A date (`YYYY-MM-DD`). Before it, bucket files from models that are not registered are processed (with a note to register), and old-format files (no `duration`, `model_id`, `reference_datetime` or `site_id` column) are accepted and filled in. From it, unregistered models are skipped and old-format files are invalid. Unset means the lenient rules always apply. Repository submissions are strict from the start. See [operations.md](operations.md#submissions-from-git-repositories). | submissions |
 | `submissions$bucket$delete_processed` | `true` | Delete a bucket file once it is processed and in the record. Set `false` when the bucket is shared with another challenge that reads the same files, or the first challenge would delete a file before the second sees it. | submissions |
+| `submissions$bucket$anonymous_access` | `true` | `true` reads and deletes bucket files anonymously and lists them with the key (a workaround for a key that can only list, as NEON's on NRP). `false` does everything with the submissions key: for a store whose key can read and delete (anonymous deletes fail on OSN). | submissions |
+| `submissions$bucket$public` | `true` | `false` keeps the bucket off participants' pages: the Participate and Instructions pages describe the repository route only, and the registration bot refuses `location: bucket`. Only rows a maintainer commits to the registry use the bucket, e.g. the organizers' own models uploaded with `challenge submit`. Remove the bucket choice from the challenge's copy of the issue form too. | submissions, register, dashboard |
 | `submissions$baselines_destination` | `submissions_bucket` | Where baseline forecasts go. `submissions_bucket` uploads them for the submissions stage to process like any submission. `forecasts_bucket` processes them on the spot and writes parquet, summaries and the raw copy straight to the forecasts bucket, so the baselines need only the main store's key (`S3_ACCESS_KEY_ID`) and not the submissions key. | baselines |
 | `submissions$repos$registry` | | Turns on submissions from contributors' public git repositories (GitHub, GitLab, Bitbucket, Codeberg, Hugging Face, ...), read alongside the bucket. A CSV (path in the challenge repository, or URL) with one row per repository: `repo` (`owner/name` for GitHub, or `https://host/owner/name`), `location` (`repo` to read forecasts from the repository, `bucket` when forecasts go to the submissions bucket and the repository only describes the model; `repo` when missing) and `registered` (a date). Every model needs a repository with a `challenge-model.yaml`. See [operations.md](operations.md#submissions-from-git-repositories). The old name, `submissions$github`, is still read. | submissions |
 | `submissions$repos$issue_registration` | `false` | Set `true` when the challenge repository has the registration issue form and workflow (see [operations.md](operations.md#submissions-from-git-repositories)); the dashboard's instructions then link to the form instead of asking participants to email. | dashboard |
@@ -99,6 +102,7 @@ secrets, which the workflows expose as the environment variables named above.
 | `submissions$repos$pub_datetime` | `processed` | The `pub_datetime` of a forecast read from a git repository. `processed`: the time the submissions stage processes it, as for the bucket. `commit`: the time of the commit that made the file's current content, which is closer to when the forecast was made but is set by the submitter (a commit's date can be changed), so it is not proof of when the forecast was made. If the commit time cannot be found, or is in the future, the processing time is used and the file's row in the published results says so. | submissions |
 | `submissions$repos$max_file_mb` | `100` | Largest forecast file read from a repository. A larger file is reported as invalid (its size is only known once it is fetched). | submissions |
 | `submissions$repos$max_files_per_repo` | `100` | Most new files read from one repository in a run (by path); the rest follow in the next runs. | submissions |
+| `submissions$max_rows` | `5000000` | Most rows a submitted file may have, from any source; a larger file is `invalid`, with its row count and the limit in the reason. Reading, checking and storing a file holds it in memory: measured (`dev/size_measurements.R`) at about 6.6 GB for 5 million rows and 10.7 GB for 10 million, so the default suits a 16 GB GitHub runner; raise it for a larger runner. | submissions |
 | `submissions$results_max_rows` | `200` | Rows kept in each model's published results file (`<forecasts_bucket>/submission_results/<model_id>.csv`), which says what happened to each submitted file. | submissions |
 
 A submission file can have any name ending in `.csv`, `.csv.gz` or `.parquet`, in the
@@ -145,14 +149,16 @@ reading the parallel arrays directly.
 | `thumbnail_link` | | Image for the group's catalog page. | catalog |
 | `thumbnail_title` | | Alt text for `thumbnail_link`. | catalog |
 | `focal_sites` | | Suggested starting sites, listed on the dashboard. The dashboard plots forecasts at the first `dashboard$n_plot_sites` of them. | dashboard |
+| `grid` | | The group's grid, for gridded variables: `crs`, `origin` (the outer corner of the first cell: `[west edge, north edge]`), `dx` and `dy` (cell width and height, both positive) and `nx` and `ny` (columns and rows), as in a GeoTIFF's geotransform. Positions are cell centres: `origin_x + (i + 0.5) * dx` and `origin_y - (j + 0.5) * dy`. See [Positions](#positions). | pkg |
 | `sites_column` | | Site metadata column marking this group's sites. Defaults to the lower-case group name. | pkg |
-| `theme` | | Prefix of the group's submission file names, e.g. `terrestrial_daily`. Defaults to the lower-case group name. | baselines |
+| `theme` | | The theme of the group's variables (a variable's own `group_vars$<variable>$theme` wins), a label that organises the variables on the dashboard and in the catalog; see [Themes](#themes). Also the prefix of the group's bucket file names when `submissions$known_themes_only` is set, and of its default targets file names (defaulting to the lower-case group name). | baselines, dashboard, catalog |
 | `baselines` | | The group's baseline models, a list. See [Baselines](#baselines). | baselines |
 | `group_vars` | | Per-variable catalog details, keyed by variable name. | catalog |
 | `group_vars$<variable>$duration` | | Must agree with the group's `duration` entry for the variable. | catalog |
 | `group_vars$<variable>$max_horizon` | | Must agree with the group's `max_horizon` entry for the variable. | catalog |
 | `group_vars$<variable>$long_name` | the variable's name | The variable's long name, what the dashboard calls it and the catalog names it (`Daily_<long_name>`), e.g. `Water_temperature`. Without it (and without a sheet row) the variable's own name is used, with a warning. | dashboard, catalog |
 | `group_vars$<variable>$description` | | What the variable is, shown on the Targets page and in the catalog, e.g. `Surface Mean Daily Water Temperature (Celsius)`. | dashboard, catalog |
+| `group_vars$<variable>$theme` | the group's `theme` | The variable's theme; see [Themes](#themes). | dashboard, catalog |
 | `group_vars$<variable>$latency` | | A text for the time between an observation and its appearance in the targets, e.g. `~ 3 days`, shown in the Targets page's table. | dashboard |
 | `group_vars$<variable>$baselines` | | The baseline (reference) forecasts made for this variable, as a mapping from `model_id` to its settings: `method` (one of `climatology`, `weekly_climatology`, `persistence_rw`, `mean`; default the model_id), `schedule` (`daily` or `weekly`; default `daily`), and the method's own settings, e.g. `transform: log` for the random walk of a positive variable. `climatology: {}` is the daily climatology; `persistenceRW: {method: persistence_rw, transform: log}` a random walk on the logarithm. A model that several variables list is made once, for those variables (its `transform`s by variable; its other settings must agree), and one that all of them list runs on all. The dashboard's skill is measured against the variable's `climatology` (or `weekly_climatology`). The group's `baselines` list is made from these; a group can instead list `baselines` itself (below). | baselines, dashboard |
 | `baselines` | | A group's baselines as a list of `{model_id, method, schedule, args}`, `args` with `variables` (default all of the group's), `horizon` and the method's settings (`transform: {<variable>: log}`). Leave it out and name the baselines in `group_vars$<variable>$baselines`, which this list is then made from; a group that lists `baselines` does not use those. | baselines, dashboard, submissions |
@@ -162,6 +168,48 @@ reading the parallel arrays directly.
 Each variable and duration pair must appear only once across all groups.
 Otherwise the horizon for that pair would be ambiguous.
 
+## Positions
+
+A forecast row and a target row are identified by project, site, time, duration and
+variable, and also by a **position** when the challenge has one: a depth in a lake,
+or a place on a grid. The position columns are standard, with built-in meanings and
+rules (`inst/extdata/position_columns.yaml`, `?challengeci::position_rules`):
+
+| Columns | Meaning |
+|---|---|
+| `z`, `z_ref` | vertical position in metres and what it is measured from (`depth_m` from the surface, `height_m` from the bottom) |
+| `lat`, `lon` | latitude and longitude in decimal degrees (WGS84) |
+| `x`, `y` | easting and northing in the challenge's coordinate reference system |
+| `i`, `j` | grid column (from the west) and row (from the north), counted from 0 |
+
+Each pair is given together or left empty together; a variable with no position
+leaves both empty. A challenge uses at most one horizontal system (`lat`/`lon`,
+`x`/`y` or `i`/`j`). For a gridded variable, `lat`/`lon` and `x`/`y` are the
+centre of a cell of the group's `grid`.
+
+| Key | Req. | Description | Used by |
+|---|---|---|---|
+| `key_columns` | | The position columns the challenge uses, e.g. `[z, z_ref]` or `[lat, lon]`. Default none: rows are identified without a position. | pkg |
+| `key_column_rules` | | Changes to the built-in rules, by column: `digits` (numeric columns are rounded to this many decimals when targets are written and forecasts are stored, so equal positions match; defaults `z` 3, `lat`/`lon` 4, `x`/`y` 1), `values` (the allowed `z_ref` values; default `[depth_m, height_m]`) and `crs` (required for `x`/`y`, given on `x`, e.g. `x: {crs: EPSG:32617}`). | pkg |
+| `rejected_columns` | | Columns a submitted file must not have, each with the message shown when it does, e.g. `depth_m: "depth_m is the v1 column; use z and z_ref"`. | submissions |
+
+## Themes
+
+A **target group** is the unit that makes a targets file: its script, sites,
+baselines and runner. A **theme** is only a label that organises variables for
+people when there are many: the dashboard's variable menus and the catalog's
+collections are arranged by theme. Themes are optional; a challenge without any
+lists its variables directly.
+
+A variable's theme is its own `group_vars$<variable>$theme`, else its group's
+`theme`. A theme set by one group for its own variables is titled with the
+group's name, so a challenge whose groups are its themes reads as before.
+
+| Key | Req. | Description | Used by |
+|---|---|---|---|
+| `themes` | | Optional display settings by theme: `themes: {<theme>: {title, thumbnail_link, thumbnail_title}}`. Without it a theme's title is its group's name (for a group's own theme) or the theme itself. | dashboard, catalog |
+| `variables` | | For a challenge with one targets unit: its variables in the `group_vars` form, at the top level, with the group's settings beside them (`targets_script`, `focal_sites`, `baselines`, ...), instead of `target_groups`. They are read as one group named `targets`. Such a challenge needs no column in the site metadata marking its sites: every site is its. | pkg |
+
 ## Baselines
 
 Each target group lists the baseline (null) models run for it. Each entry has
@@ -170,10 +218,18 @@ these fields:
 | Field | Description |
 |---|---|
 | `model_id` | Model id the forecasts are submitted under. |
-| `method` | `climatology` (day-of-year mean and sd, normal), `weekly_climatology` (ISO-week mean and sd, log-normal ensemble), `persistence_rw` (random walk, bootstrapped ensemble) or `mean` (historical mean of log(x + 1), bootstrapped ensemble). |
+| `method` | `climatology` (day-of-year mean and sd, normal), `weekly_climatology` (ISO-week mean and sd, log-normal ensemble), `persistence_rw` (random walk, bootstrapped ensemble) or `mean` (historical mean, daily or weekly: a bootstrapped ensemble, or with `family: normal` the mean and sd as `mu`/`sigma`; untransformed unless `transform` says otherwise; until v0.2.0 it always used log(x + 1), now `transform: log1p`). |
 | `schedule` | When the baseline-forecasts workflow runs it: `daily` (its daily cron) or `weekly` (its Sunday cron). |
 | `long_name`, `description`, `model_type` | Optional. How the baseline is described in the catalog, the model metadata and the dashboard's plot of model types. Defaults: a name and one-line description of the method, and `Empirical`. |
 | `args` | Optional. `variables` (default: all of the group's), `horizon` in days (default: their `max_horizon`), and any argument of the method's function, e.g. `transform: {chla: log}` for `persistence_rw` or `exclude_current_year: true` for `climatology`. See `?challengeci::baseline_climatology` and the related help pages. |
+
+`transform` (for `persistence_rw` and `mean`) is `none`, `log`, `log1p` or `sqrt`: one value
+for every variable, or a mapping by variable (`{chla: log}`; unlisted variables are
+untransformed). Values outside a log's domain are moved just inside it first.
+
+In a challenge with position columns (`key_columns`), every method makes one series
+per site, variable and position (each depth or grid cell), and its forecast rows carry
+the position.
 
 Daily baselines are issued for today. Weekly baselines are issued for the Monday
 that starts the current ISO week. Forecasts go to the submissions bucket and are

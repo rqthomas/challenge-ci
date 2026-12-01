@@ -9,7 +9,9 @@ read_sites(cfg, group = NULL)
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
-\item{group}{Optional target group name.}
+\item{group}{Optional target group name. Its sites are the rows with 1 in its
+\code{sites_column} (default: the lower-case group name); a challenge with one
+group and no such column has every site.}
 }
 \value{
 A tibble with one row per site.

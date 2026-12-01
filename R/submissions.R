@@ -178,7 +178,8 @@ write_units <- function(cfg, units) {
 
 #' Rebuild the record of forecast units from the stored summaries
 #'
-#' Scans the summaries bucket once and writes the units found to a local CSV.
+#' Scans the stored summaries once, bundled (`bundled-summaries/`) and not yet
+#' bundled (`summaries/`), and writes the units found to a local CSV.
 #' Upload it to the place named in the log (next to the processed-submissions
 #' record) to restore a lost record. Reads only; never writes to the stores.
 #'
@@ -187,13 +188,28 @@ write_units <- function(cfg, units) {
 #' @return `path`, invisibly.
 #' @export
 rebuild_unit_record <- function(cfg, path = "processed_submissions_units.csv") {
-  summaries <- bucket_uri(cfg, "summaries_bucket", "summaries")
   conn <- duckdbfs::cached_connection()
-  rows <- duckdbfs::open_dataset(file.path(summaries, "**"), format = "parquet",
-                                 hive_style = TRUE, conn = conn) |>
-    dplyr::filter(.data$project_id == !!cfg$project_id) |>
-    dplyr::distinct(.data$model_id, .data$reference_date, .data$variable, .data$duration) |>
-    dplyr::collect()
+  # Bundled summaries hold almost everything; `summaries/` holds what is not bundled yet.
+  units <- function(folder) {
+    data <- open_dataset_if_any(bucket_uri(cfg, "summaries_bucket", folder, "**"),
+                                format = "parquet", hive_style = TRUE, conn = conn)
+    if (is.null(data)) return(NULL)
+    data |>
+      dplyr::filter(.data$project_id == !!cfg$project_id) |>
+      dplyr::distinct(.data$model_id, .data$reference_datetime, .data$variable, .data$duration) |>
+      dplyr::collect() |>
+      # The date from the reference time (older bundles have no reference_date column),
+      # in R: DuckDB cannot cast a time-zoned timestamp to a date without an extension.
+      dplyr::transmute(.data$model_id,
+                       reference_date = as.Date(.data$reference_datetime, tz = "UTC"),
+                       .data$variable, .data$duration)
+  }
+  rows <- dplyr::bind_rows(units("bundled-summaries"), units("summaries")) |>
+    dplyr::distinct()
+  if (nrow(rows) == 0) {
+    rows <- tibble::tibble(model_id = character(), reference_date = as.Date(character()),
+                           variable = character(), duration = character())
+  }
   readr::write_csv(rows, path)
   cli::cli_inform(
     "Wrote {nrow(rows)} unit{?s} to {.path {path}}; upload it to {.path {units_remote(cfg)}}."
@@ -411,6 +427,13 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
     return(invalid(paste0("the file could not be read as ",
                           if (grepl("\\.parquet$", name)) "parquet" else "CSV", ": ",
                           substr(why, 1, 200))))
+  }
+  max_rows <- config_get(cfg, "submissions", "max_rows", default = Inf)
+  if (nrow(fc) > max_rows) {
+    return(invalid(paste0("the file has ", format(nrow(fc), big.mark = ","), " rows; this ",
+                          "challenge reads at most ", format(max_rows, big.mark = ",",
+                                                             scientific = FALSE),
+                          " per file (split the forecast into several files)")))
   }
   problems <- validate_forecast(fc, cfg, legacy = legacy)
   for (i in seq_len(nrow(problems))) {
@@ -652,7 +675,9 @@ run_submissions <- function(cfg) {
   source_errors <- character()
   if (use_repos) {
     log_step("Reading the repository registry")
-    state$registry <- tryCatch(load_registry(cfg), error = function(e) {
+    # The record of what was last read from each repository: an unchanged one is not cloned.
+    repo_state <- read_repo_state(cfg)
+    state$registry <- tryCatch(load_registry(cfg, state = repo_state), error = function(e) {
       source_errors <<- c(source_errors, paste0("registry: ", conditionMessage(e)))
       NULL
     })
@@ -708,11 +733,17 @@ run_submissions <- function(cfg) {
   invisible(results)
 }
 
-# The submissions bucket: list with the key, read and delete anonymously (see
-# the note at the top of this file). Returns the results rows.
+# The submissions bucket: list with the key; read and delete anonymously (the
+# NRP workaround, see the note at the top of this file) or, with
+# `submissions$bucket$anonymous_access: false`, with the key too (a store whose
+# key can read and delete, where anonymous deletes fail). Returns the results rows.
 process_bucket_submissions <- function(cfg, state) {
   remote_connect(cfg, "submissions", alias = submissions_alias)
-  remote_connect(cfg, "submissions", alias = submissions_public_alias, anonymous = TRUE)
+  anonymous <- !isFALSE(cfg$submissions$bucket$anonymous_access)
+  if (anonymous) {
+    remote_connect(cfg, "submissions", alias = submissions_public_alias, anonymous = TRUE)
+  }
+  read_alias <- if (anonymous) submissions_public_alias else submissions_alias
 
   # With a registry, who may submit through the bucket is decided by it; if it
   # could not be read, nothing can be decided, so the bucket waits.
@@ -721,7 +752,7 @@ process_bucket_submissions <- function(cfg, state) {
   }
 
   bucket <- config_get(cfg, "submissions_bucket")
-  public_key <- function(key) paste0(submissions_public_alias, "/", bucket, "/", key)
+  public_key <- function(key) paste0(read_alias, "/", bucket, "/", key)
   state$remove <- function(key) {
     tryCatch(
       {
@@ -843,5 +874,32 @@ process_repo_submissions <- function(cfg, state) {
     )
   }
   flush_state(cfg, state)
-  dplyr::bind_rows(rows)
+  rows <- dplyr::bind_rows(rows)
+  update_repo_state(cfg, registry, listing$incomplete, rows)
+  rows
+}
+
+# After a run: a repository whose files at its new commit were all handled (none
+# left for a later run, none failed) is recorded at that commit, so the next run
+# does not clone it unless it changes. The record is written, and repositories
+# that could not be read for 14 days are listed for the operators.
+update_repo_state <- function(cfg, registry, incomplete, rows) {
+  repo_state <- registry$state
+  if (is.null(repo_state)) return(invisible(NULL))
+  retry <- character()
+  if (nrow(rows) > 0) retry <- unique(rows$source[rows$status %in% c("failed", "unreadable")])
+  for (repo in setdiff(names(registry$pending), c(incomplete, retry))) {
+    row <- repo_state_row(repo_state, repo)
+    row$commit <- registry$pending[[repo]]
+    repo_state <- repo_state_put(repo_state, row)
+  }
+  tryCatch(write_repo_state(cfg, repo_state), error = function(e) {
+    cli::cli_warn("Could not write the repository record: {conditionMessage(e)}")
+  })
+  gone <- repos_unreadable_for(repo_state, days = 14)
+  if (length(gone) > 0) {
+    log_step("Repositories that could not be read for 14 days or more (remove them from the ",
+             "registry, or leave them: they cost nothing): {.val {gone}}")
+  }
+  invisible(repo_state)
 }

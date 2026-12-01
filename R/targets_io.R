@@ -204,11 +204,15 @@ read_targets_data <- function(files, columns = NULL) {
 # yet) is read and copied in.
 open_targets_dataset <- function(files, conn) {
   parquet <- grepl("\\.parquet$", files)
+  # Groups' files can differ in columns (one group with position columns, another
+  # without): several files are read by column name, a missing column empty.
+  by_name <- length(files) > 1
   if (all(parquet)) {
-    duckdbfs::open_dataset(files, format = "parquet", recursive = FALSE, conn = conn)
+    duckdbfs::open_dataset(files, format = "parquet", recursive = FALSE, conn = conn,
+                           unify_schemas = by_name)
   } else if (!any(parquet)) {
     duckdbfs::open_dataset(files, format = "csv", recursive = FALSE, conn = conn,
-                           parser_options = list(nullstr = "NA"))
+                           unify_schemas = by_name, parser_options = list(nullstr = "NA"))
   } else {
     dplyr::copy_to(conn, read_targets_data(files), "targets_all", overwrite = TRUE)
   }
@@ -221,14 +225,24 @@ open_targets_dataset <- function(files, conn) {
 #' @inheritParams config_get
 #' @param duration ISO 8601 duration of the targets, e.g. `"P1D"`.
 #' @return A tibble with columns `project_id`, `site_id`, `datetime` (POSIXct,
-#'   UTC), `duration`, `variable` and `observation`, sorted, with `NaN`
-#'   observations as `NA`.
+#'   UTC), `duration`, the challenge's position columns (see
+#'   [apply_position_rules()]: checked, rounded, empty when the data have none),
+#'   `variable` and `observation`, sorted, with `NaN` observations as `NA`.
+#'   Position rule errors stop with the reasons.
 #' @export
 format_targets <- function(targets, cfg, duration) {
   missing <- setdiff(c("site_id", "datetime", "variable", "observation"), names(targets))
   if (length(missing) > 0) cli::cli_abort("Targets are missing column{?s} {.field {missing}}.")
+  # The challenge's position columns, checked and rounded as forecasts are.
+  positioned <- apply_position_rules(targets, cfg)
+  errors <- positioned$problems$message[positioned$problems$severity == "error"]
+  if (length(errors) > 0) {
+    cli::cli_abort(c("Targets break the position rules:", rlang::set_names(errors, "x")))
+  }
+  targets <- positioned$data
+  positions <- position_columns(cfg)
   targets |>
-    dplyr::transmute(
+    dplyr::mutate(
       project_id = cfg$project_id,
       site_id = as.character(.data$site_id),
       datetime = lubridate::as_datetime(.data$datetime),
@@ -237,7 +251,16 @@ format_targets <- function(targets, cfg, duration) {
       observation = dplyr::if_else(is.nan(.data$observation), NA_real_,
                                    as.numeric(.data$observation))
     ) |>
-    dplyr::arrange(.data$variable, .data$site_id, .data$datetime)
+    dplyr::select(dplyr::all_of(targets_columns(cfg))) |>
+    dplyr::arrange(.data$variable, .data$site_id,
+                   dplyr::across(dplyr::all_of(positions)), .data$datetime)
+}
+
+# The columns of a challenge's targets, in order: the position columns come
+# after `duration`, as in VERA's targets.
+targets_columns <- function(cfg) {
+  c("project_id", "site_id", "datetime", "duration", position_columns(cfg), "variable",
+    "observation")
 }
 
 #' Read the targets file currently published for a group
@@ -287,12 +310,18 @@ read_published_targets <- function(cfg, group) {
 check_targets <- function(targets, cfg, group, published = read_published_targets(cfg, group),
                           min_fraction = 0.95) {
   problems <- character()
-  standard <- c("project_id", "site_id", "datetime", "duration", "variable", "observation")
+  standard <- targets_columns(cfg)
   if (!identical(names(targets), standard)) {
     problems <- c(problems, "columns are not the standard ones; use format_targets()")
   }
-  n_dup <- sum(duplicated(targets[c("site_id", "datetime", "variable")]))
-  if (n_dup > 0) problems <- c(problems, paste(n_dup, "duplicated site/datetime/variable rows"))
+  key <- intersect(c("site_id", "datetime", "duration", "variable", position_columns(cfg)),
+                   names(targets))
+  n_dup <- sum(duplicated(targets[key]))
+  if (n_dup > 0) {
+    problems <- c(problems, paste(n_dup, "duplicated rows (same", paste(key, collapse = "/"), ")"))
+  }
+  rules <- apply_position_rules(targets, cfg)$problems
+  problems <- c(problems, rules$message[rules$severity == "error"])
 
   config_vars <- dplyr::filter(target_variables(cfg), .data$group == !!group)$variable
   extra <- setdiff(unique(targets$variable), config_vars)
@@ -403,11 +432,15 @@ write_targets_parquet <- function(targets, path, cfg, group, grid = FALSE) {
     regular_grid = tolower(as.character(grid)),
     variables = as.character(jsonlite::toJSON(vars$variable))
   )
+  # One series (variable, site, position) after another, each in time order.
+  positions <- intersect(names(builtin_position_rules()), names(targets))
+  order_by <- paste(DBI::dbQuoteIdentifier(conn, c("variable", "site_id", positions, "datetime")),
+                    collapse = ", ")
   pairs <- paste0(DBI::dbQuoteIdentifier(conn, names(metadata)), ": ",
                   vapply(metadata, DBI::dbQuoteString, character(1), conn = conn),
                   collapse = ", ")
   DBI::dbExecute(conn, paste0(
-    "COPY (SELECT * FROM targets_out ORDER BY variable, site_id, datetime) TO ",
+    "COPY (SELECT * FROM targets_out ORDER BY ", order_by, ") TO ",
     DBI::dbQuoteString(conn, path),
     " (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880, KV_METADATA {", pairs, "})"
   ))
@@ -443,18 +476,23 @@ duration_seconds <- function(duration) {
 #' @export
 regular_grid <- function(targets, duration) {
   step <- duration_seconds(duration)
+  # A series is a site, a variable and (when the targets have them) a position.
+  positions <- intersect(names(builtin_position_rules()), names(targets))
+  series <- c("site_id", "variable", positions)
   spans <- targets |>
     dplyr::summarise(first = min(.data$datetime), last = max(.data$datetime),
-                     .by = c("site_id", "variable"))
+                     .by = dplyr::all_of(series))
   grid <- spans |>
     dplyr::reframe(datetime = seq(.data$first, .data$last, by = step),
-                   .by = c("site_id", "variable"))
+                   .by = dplyr::all_of(series))
   grid |>
-    dplyr::left_join(targets[c("site_id", "variable", "datetime", "observation")],
-                     by = c("site_id", "variable", "datetime")) |>
+    dplyr::left_join(targets[c(series, "datetime", "observation")],
+                     by = c(series, "datetime"), na_matches = "na") |>
     dplyr::mutate(project_id = targets$project_id[1], duration = duration) |>
-    dplyr::select("project_id", "site_id", "datetime", "duration", "variable", "observation") |>
-    dplyr::arrange(.data$variable, .data$site_id, .data$datetime)
+    dplyr::select("project_id", "site_id", "datetime", "duration", dplyr::all_of(positions),
+                  "variable", "observation") |>
+    dplyr::arrange(.data$variable, .data$site_id, dplyr::across(dplyr::all_of(positions)),
+                   .data$datetime)
 }
 
 # Snapshots ----------------------------------------------------------------------------

@@ -14,7 +14,7 @@ A list.
 }
 \description{
 Reads \code{challenge.yaml} from the current folder (or the file named by \code{CHALLENGE_SETTINGS}):
-the challenge's \code{project_id}, the \code{theme} (the prefix of file names) and \code{config}, its
-configuration file, a path or an address. The environment variable \code{CHALLENGE_CONFIG}
-replaces \code{config}.
+the challenge's \code{project_id}, \code{config} (its configuration file, a path or an address) and,
+for a challenge with several target groups, which one: \code{group} (its name), \code{theme} or
+\code{variable}. The environment variable \code{CHALLENGE_CONFIG} replaces \code{config}.
 }

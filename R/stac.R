@@ -134,14 +134,20 @@ write_stac <- function(x, path) {
 #'
 #' @param kind One of `"forecasts"`, `"summaries"`, `"scores"`, `"noaa"` or
 #'   `"targets"`.
-#' @return A named character vector: column name = description.
+#' @return A named character vector: column name = description. Except for
+#'   `"noaa"`, it also describes the standard position columns (see
+#'   [builtin_position_rules()]).
 #' @export
 column_descriptions <- function(kind) {
   file <- system.file("extdata", "catalog_columns.csv", package = "challengeci", mustWork = TRUE)
   d <- readr::read_csv(file, show_col_types = FALSE, progress = FALSE)
   d <- d[d$kind == kind, ]
   if (nrow(d) == 0) cli::cli_abort("No column descriptions for {.val {kind}}.")
-  rlang::set_names(d$description, d$column)
+  described <- rlang::set_names(d$description, d$column)
+  if (kind == "noaa") return(described)
+  # The standard position columns (z, lat, ...), for the challenges that have them.
+  positions <- vapply(builtin_position_rules(), `[[`, character(1), "description")
+  c(described, positions[setdiff(names(positions), names(described))])
 }
 
 # The schema of an arrow dataset, with types as arrow prints them.

@@ -43,3 +43,11 @@ def test_the_settings_file_can_be_named(tmp_path, monkeypatch):
     (tmp_path / "elsewhere.yaml").write_text("project_id: p\ntheme: t\n")
     monkeypatch.setenv("CHALLENGE_SETTINGS", str(tmp_path / "elsewhere.yaml"))
     assert settings.settings()["project_id"] == "p"
+
+
+def test_with_several_groups_and_no_choice_it_says_what_to_set():
+    config = {"target_groups": {"Insitu": {"group_vars": {"a": {}}}, "Met": {"group_vars": {"b": {}}}}}
+    with pytest.raises(SystemExit, match="2 target groups .*`group`"):
+        settings.target_group(config, {})
+    assert settings.target_group(config, {"variable": "B"})[0] == "Met"
+    assert settings.target_group(config, {"group": "insitu"})[0] == "Insitu"

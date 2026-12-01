@@ -196,3 +196,38 @@ test_that("filter_forecast_rows() keeps only this challenge's rows", {
   expect_equal(nrow(early$forecast), 0)
   expect_match(early$dropped$reason, "before 2024-04-01")
 })
+
+test_that("ensemble summaries from DuckDB equal score4cast's", {
+  skip_if_not_installed("score4cast")
+  set.seed(42)
+  ens <- tidyr::expand_grid(site_id = c("AAAA", "BBBB"), z = c(1, 5),
+                            datetime = as.POSIXct("2024-03-02", tz = "UTC") + 86400 * 0:2,
+                            parameter = as.character(1:31)) |>
+    dplyr::mutate(z_ref = "depth_m", variable = "temperature", family = "ensemble",
+                  prediction = stats::rnorm(dplyr::n(), 10 + z), model_id = "m",
+                  reference_datetime = as.POSIXct("2024-03-01", tz = "UTC"),
+                  pub_datetime = as.POSIXct("2024-03-01 12:00", tz = "UTC"),
+                  reference_date = as.Date("2024-03-01"), duration = "P1D", project_id = "p")
+  ens <- dplyr::bind_rows(ens, dplyr::mutate(ens[1, ], prediction = 99))   # a duplicated member
+  norm <- dplyr::filter(ens, parameter %in% c("1", "2")) |>
+    dplyr::mutate(family = "normal", parameter = ifelse(parameter == "1", "mu", "sigma"),
+                  prediction = ifelse(parameter == "mu", 3, 1), variable = "oxygen")
+  fc <- dplyr::bind_rows(ens, norm)
+
+  ours <- summarize_submission(fc)
+  reference <- fc |>
+    dplyr::mutate(family = ifelse(family == "ensemble", "sample", family)) |>
+    dplyr::summarise(prediction = mean(prediction),
+                     .by = c(site_id, z, z_ref, datetime, reference_datetime, family, duration,
+                             model_id, parameter, pub_datetime, reference_date, variable,
+                             project_id)) |>
+    score4cast::summarize_forecast(extra_groups = c("duration", "project_id", "z", "z_ref"))
+  key <- c("site_id", "z", "z_ref", "datetime", "variable", "family")
+  joined <- dplyr::inner_join(ours, reference, by = key, suffix = c("", "_ref"))
+  expect_equal(nrow(ours), nrow(reference))
+  expect_equal(nrow(joined), nrow(reference))
+  for (col in c("mean", "median", "sd", "quantile97.5", "quantile02.5", "quantile90", "quantile10")) {
+    expect_equal(joined[[col]], joined[[paste0(col, "_ref")]], tolerance = 1e-9, info = col)
+  }
+  expect_setequal(names(ours), c(names(reference), "reference_date"))
+})

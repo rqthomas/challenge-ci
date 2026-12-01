@@ -9,12 +9,14 @@ on:
       - 'tools/python/**'
       - 'tools/fixtures/**'
       - 'inst/extdata/model_questions.yaml'
+      - 'inst/extdata/position_columns.yaml'
   push:
     branches: main
     paths:
       - 'tools/python/**'
       - 'tools/fixtures/**'
       - 'inst/extdata/model_questions.yaml'
+      - 'inst/extdata/position_columns.yaml'
 
 jobs:
   pytest:

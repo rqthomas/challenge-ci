@@ -30,11 +30,18 @@ Errors (the CI cannot run correctly):
 \item a duration is not an ISO 8601 duration such as \code{P1D}, \code{P1W} or \code{PT30M};
 \item a \code{max_horizon} is not a positive number;
 \item the same variable and duration appear twice, so its horizon is ambiguous;
-\item \code{catalog_config$catalog_branch} is not a branch name.
+\item \code{catalog_config$catalog_branch} is not a branch name;
+\item a position setting is wrong: an unknown or unpaired column in
+\code{key_columns}, more than one horizontal system, a \code{key_column_rules} entry
+that is not allowed, x/y without a \code{crs}, a group \code{grid} that is incomplete
+or whose cell centres are not distinct at the column's \code{digits}, or a
+\code{rejected_columns} entry that is not a message or names a column the format
+needs (see \code{\link[=position_rules]{position_rules()}}).
 }
 
 Warnings (probably a mistake, but the CI still runs):
 \itemize{
+\item i/j are used but no group describes its \code{grid};
 \item a variable has no \code{group_vars} entry, or the \code{group_vars} entry gives a
 different \code{duration} or \code{max_horizon} from the group's arrays;
 \item a \code{group_vars} entry names a variable that is not in the group;

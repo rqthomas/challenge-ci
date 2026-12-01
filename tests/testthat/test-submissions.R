@@ -414,3 +414,25 @@ test_that("the unit record is written next to the processed record and read back
   expect_equal(units_has(back, unit_keys("m", "2024-03-01", c("oxygen", "salinity"), "P1D")),
                c(TRUE, FALSE))
 })
+
+test_that("the unit record is rebuilt from bundled and not yet bundled summaries", {
+  root <- withr::local_tempdir()
+  write <- function(folder, model, ref) {
+    dir <- file.path(root, folder, "project_id=testcast", "duration=P1D", "variable=temperature",
+                     paste0("model_id=", model))
+    dir.create(dir, recursive = TRUE)
+    arrow::write_parquet(tibble::tibble(
+      reference_datetime = as.POSIXct(ref, tz = "UTC"), site_id = "AAAA", mean = 1),
+      file.path(dir, "data_0.parquet"))
+  }
+  write("bundled-summaries", "m1", "2024-03-01")   # bundled: no reference_date column
+  write("summaries", "m2", "2024-03-02")
+  testthat::local_mocked_bindings(
+    bucket_uri = function(cfg, key, ..., scheme = "s3") paste(c(root, ...), collapse = "/")
+  )
+  out <- withr::local_tempfile(fileext = ".csv")
+  suppressMessages(rebuild_unit_record(test_config(), out))
+  units <- readr::read_csv(out, show_col_types = FALSE)
+  expect_setequal(paste(units$model_id, units$reference_date), c("m1 2024-03-01", "m2 2024-03-02"))
+  expect_equal(unique(units$variable), "temperature")
+})

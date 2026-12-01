@@ -23,6 +23,81 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- `rebuild_unit_record()` reads the bundled summaries as well as the not yet bundled ones;
+  it read only `summaries/`, so after bundling it missed almost every unit. On NEON it
+  finds 69,955 units in 71 s (a 2.4 MB file that loads in 0.2 s).
+- **Ensemble summaries are computed in DuckDB**, with the same statistics as score4cast's
+  (a test checks them to 1e-9): intake of a 5 million row ensemble forecast takes 19 s instead of
+  200 s. Parametric families are summarised by score4cast as before.
+- **Idle repositories are not cloned.** Before cloning a registered repository, the stages ask
+  for its commit with `git ls-remote`; one whose files at that commit were all handled is read
+  from a kept copy of its `challenge-model.yaml` instead (also by the catalog and dashboard). A
+  repository that becomes private or is deleted keeps its model page from the copy, is warned
+  about once, and is listed in the log after 14 days. No action is needed from a contributor who
+  stops submitting. New record `<processed_submissions>_repos.csv` (`read_repo_state()`,
+  `write_repo_state()`), rebuilt by cloning everything once if lost.
+- **A bucket route for the organizers only.** `submissions$bucket$anonymous_access: false`
+  reads and deletes bucket files with the submissions key (the default `true` keeps the
+  anonymous reads and deletes that NRP's list-only key needs). `submissions$bucket$public: false`
+  keeps the bucket off participants' pages (the Participate and Instructions pages describe
+  repositories only) and makes the registration bot refuse `location: bucket`, so only registry
+  rows a maintainer commits use it, for example the organizers' own models uploaded with
+  `challenge submit`. The submissions key's environment variables may be the main store's.
+- **The tools check positions and can upload to a bucket.** `challenge check-forecast` (and R's
+  `check_forecast()`) applies each challenge's position rules, `rejected_columns` and
+  `submissions$max_rows`, from a copy of the engine's rules file that a test keeps identical, and
+  counts the position in its duplicate check; `tools/fixtures/position_cases.yaml` holds cases the
+  engine and the tools must agree on. New `challenge submit FILE` (R: `submit_forecast()`) checks
+  a forecast and uploads it to the challenge's submissions bucket, with the key from the
+  environment variables the configuration names; it refuses a challenge that reads no bucket.
+- **Breaking default: the `mean` baseline is untransformed unless told otherwise.** It always
+  modelled `log(observation + 1)`; it now takes `transform` (`none`, the default, `log`, `log1p`
+  or `sqrt`, one value or a mapping by variable) and `family` (`ensemble`, as before, or `normal`
+  for `mu`/`sigma`), works on daily and weekly series and skips series with fewer than two
+  observations. **To keep a challenge's mean baseline as it was, add `transform: log1p` to its
+  `args`**: it then gives the same forecast draw for draw (a test checks this). `persistence_rw`
+  also takes `transform` as one value, and both floor values outside a log's domain. In a
+  challenge with position columns every baseline runs per site, variable and position.
+- **Themes are optional.** A target group is the unit that makes a targets file (script, sites,
+  baselines); a theme is only a label that organises variables on the dashboard and in the catalog.
+  A variable can have its own `theme` (`group_vars$<v>$theme`); a group's `theme` is the default
+  for its variables, and in a challenge that uses themes a group without one is its own (as
+  before). New optional `themes` block for titles and thumbnails (`variable_themes()`), and
+  `target_variables()` gains a `theme` column. A challenge with no themes lists its variables
+  directly: the variable menus are flat and the catalog's variable collections sit directly
+  under each kind. A challenge with one targets unit can list `variables:` at the top level with
+  the group's settings beside them (read as the group `targets`), and needs no site column marking
+  its sites. `challenge.yaml` no longer needs `theme`: the tools find the targets by `group`,
+  `theme`, `variable`, or the only group (`find_target_group()`; the same rule in
+  `tools/python` and `tools/r`, checked against the shared cases). A challenge whose groups are its
+  themes (NEON, the template) keeps its labels: a group's own theme is titled with the group's name.
+- **Supporting data: observations published but not forecast.** `write_supporting_data(data, cfg,
+  name, duration)` publishes rows with the targets' columns and position rules (but variables that
+  need not be configured), as parquet with a CSV copy, at
+  `<supporting_data_bucket>/project_id=<id>/duration=<D>/<name>.parquet`
+  (`supporting_data_url()`). List them in the new optional `supporting_data` (`{name, duration,
+  description}`) and the Data page shows them. No stage reads them: they are not scored and get
+  no baselines. For example a challenge's hourly profiles beside its daily targets.
+- **Positions: forecasts and targets can say where they are.** New optional `key_columns` lists
+  the standard position columns a challenge uses: `z`/`z_ref` (a depth or height), `lat`/`lon`,
+  `x`/`y` (with a `crs`) or `i`/`j` (grid cells), with built-in rules in
+  `inst/extdata/position_columns.yaml` (`builtin_position_rules()`, `position_rules()`).
+  `key_column_rules` changes `digits`, `values` or `crs`; a group's `grid` describes a grid
+  (GeoTIFF geotransform convention); `rejected_columns` refuses columns with a message (for
+  example a v1 column). The config check reports wrong settings. Every stage carries the
+  positions:
+  - forecasts and targets are checked and rounded by the same rules (`apply_position_rules()`):
+    pairs given together, `z_ref` required with `z` and empty without it, ranges, `lon` 0-360;
+  - the targets have the position columns after `duration`, their duplicate check includes
+    duration and position, and the regular grid and parquet order are per position;
+  - summaries, scoring (joins match missing to missing), bundling and score merging keep each
+    position apart; files written before a challenge had positions are read by column name;
+  - the dashboard's forecast and targets files list `positions` (see `docs/dashboard-data.md`)
+    and the Forecasts and Targets pages have a position selector; the Data and Instructions
+    pages and the catalog describe the columns.
+  A challenge without `key_columns` is unchanged. Also new: `submissions$max_rows` (default 5
+  million, from measurements: about 6.6 GB at intake) refuses larger files. Config files now keep a bare `y` or `n` as text
+  (R's YAML reader turned them into booleans, unlike Python's).
 - **Bucket file names are free too.** A file in the submissions bucket no longer has to be
   named `<theme>-<YYYY-MM-DD>-<model_id>`: like a repository file, it is identified by its
   `model_id` and `reference_datetime` columns, and who may submit it (the registry's

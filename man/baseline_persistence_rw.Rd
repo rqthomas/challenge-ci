@@ -20,11 +20,12 @@ baseline_persistence_rw(
 
 \item{horizon}{Days to forecast.}
 
-\item{transform}{Named list of transformations by variable: \code{"log"},
-\code{"log1p"} or \code{"sqrt"}. Unlisted variables are modelled untransformed.}
+\item{transform}{\code{"none"}, \code{"log"}, \code{"log1p"} or \code{"sqrt"}: one for every
+variable, or a named list by variable (unlisted ones are modelled
+untransformed).}
 
-\item{log_floor}{Before a log transformation, observations at or below zero
-are set to this value.}
+\item{log_floor}{Before \code{"log"}, observations at or below zero are set to
+this value; before \code{"log1p"}, at or below -1 to \code{log_floor - 1}.}
 
 \item{n_members}{Bootstrapped paths.}
 }

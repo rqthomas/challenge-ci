@@ -2,9 +2,17 @@
 % Please edit documentation in R/baselines.R
 \name{baseline_mean}
 \alias{baseline_mean}
-\title{Historical mean forecast (weekly, bootstrapped)}
+\title{Historical mean forecast}
 \usage{
-baseline_mean(targets, reference_date, horizon, n_members = 500)
+baseline_mean(
+  targets,
+  reference_date,
+  horizon,
+  transform = "none",
+  log_floor = 1e-05,
+  family = c("ensemble", "normal"),
+  n_members = 500
+)
 }
 \arguments{
 \item{targets}{Targets: \code{site_id}, \code{variable}, \code{datetime}, \code{observation}.}
@@ -13,13 +21,30 @@ baseline_mean(targets, reference_date, horizon, n_members = 500)
 
 \item{horizon}{Days to forecast.}
 
-\item{n_members}{Bootstrapped values per week.}
+\item{transform}{\code{"none"}, \code{"log"}, \code{"log1p"} or \code{"sqrt"}: one for every
+variable, or a named list by variable (unlisted ones: \code{"none"}).}
+
+\item{log_floor}{Before \code{"log"}, observations at or below zero are set to
+this value; before \code{"log1p"}, at or below -1 to \code{log_floor - 1}.}
+
+\item{family}{\code{"ensemble"} or \code{"normal"}.}
+
+\item{n_members}{Bootstrapped values per step (ensemble only).}
 }
 \value{
-Forecast rows with family \code{ensemble}, one parameter per member.
+Forecast rows: family \code{ensemble} (one parameter per member) or
+\code{normal} (\code{mu}, \code{sigma}).
 }
 \description{
-Fits the mean of \code{log(observation + 1)} for each site and variable with
-\code{fable::MEAN()} and simulates \code{n_members} bootstrapped values for each week
-after the reference date.
+Fits the mean of each site and variable's observations before the reference
+date (\code{fable::MEAN()}) and forecasts every step up to \code{horizon} days ahead,
+daily or weekly as the series is. With \code{family = "ensemble"} (the default),
+\code{n_members} bootstrapped values per step, on the \code{transform}ed scale and
+back-transformed; with \code{family = "normal"}, the mean and standard deviation
+of the observations as \code{mu} and \code{sigma} (no transformation). A series needs
+at least two observations.
+}
+\details{
+Until v0.2.0 this method always modelled \code{log(observation + 1)}; that is now
+\code{transform: log1p}.
 }

@@ -199,3 +199,51 @@ test_that("bucket files can have any name; their model is checked once read", {
   expect_true(any(grepl("forecast\\.csv$", raw)))
   expect_false(any(grepl("from-alice", raw)))
 })
+
+test_that("with anonymous_access false, bucket files are read and deleted with the key", {
+  skip_if_not_installed("score4cast")
+  skip_if_not_installed("arrow")
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  mock_run()
+  seen <- character()
+  anonymous <- logical()
+  testthat::local_mocked_bindings(
+    remote_connect = function(cfg, store, alias = NULL, anonymous = FALSE, ...) {
+      anonymous <<- c(anonymous, isTRUE(anonymous))
+      invisible()
+    },
+    remote_files = function(path) tibble::tibble(key = "forecast.csv", etag = "e1"),
+    remote_download = function(remote, local) {
+      seen <<- c(seen, remote)
+      fc <- example_forecast()
+      fc$model_id <- "bucket-model"
+      readr::write_csv(fc, local)
+    },
+    remove_remote = function(path) seen <<- c(seen, path)
+  )
+  cfg <- run_cfg()
+  cfg$submissions$bucket$anonymous_access <- FALSE
+  res <- suppressMessages(run_submissions(cfg))
+  expect_equal(res$status[res$key %in% "forecast.csv"], "processed")
+  expect_true(all(startsWith(seen, "submissions/")))             # the key's alias, read and delete
+  expect_false(any(startsWith(seen, "submissions_public/")))
+  expect_length(seen, 2)
+  expect_false(any(anonymous))
+})
+
+test_that("a bucket that is not public cannot be chosen in a registration issue", {
+  cfg <- run_cfg()
+  cfg$submissions$bucket$public <- FALSE
+  reply <- check_registration(cfg, "github.com/alice/forecasts", location = "bucket")
+  expect_equal(reply$status, "invalid")
+  expect_match(reply$message, "registered repositories only")
+})
+
+test_that("the bucket flags must be true or false", {
+  cfg <- test_config()
+  cfg$submissions$bucket$public <- "no"
+  cfg$submissions$bucket$anonymous_access <- 1
+  p <- config_problems(cfg)
+  expect_setequal(p$key[grepl("submissions\\$bucket", p$key)],
+                  c("submissions$bucket$public", "submissions$bucket$anonymous_access"))
+})

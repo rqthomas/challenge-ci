@@ -351,10 +351,13 @@ latest_forecasts <- function(summaries, sites, now, settle_days = 2) {
     dplyr::filter(.data$site_id %in% !!unique(sites$site_id),
                   .data$datetime > .data$reference_datetime) |>
     dplyr::inner_join(refs, by = c("variable", "reference_datetime")) |>
-    dplyr::select(dplyr::all_of(summary_columns)) |>
+    dplyr::select(dplyr::all_of(summary_columns), dplyr::any_of(position_column_names())) |>
     dplyr::collect() |>
     dplyr::semi_join(sites, by = c("variable", "site_id"))
 }
+
+# Every standard position column name: the dashboard keeps whichever its data have.
+position_column_names <- function() names(builtin_position_rules())
 
 # The forecast each variable made `days` days ago, at the plot sites: the one whose
 # reference date is `days` days before the date of `now` (UTC), from every model that made
@@ -377,7 +380,7 @@ earlier_forecasts <- function(summaries, sites, now, days) {
                   .data$variable %in% !!unique(refs$variable),
                   .data$reference_datetime %in% !!unique(refs$reference_datetime),
                   .data$datetime > .data$reference_datetime) |>
-    dplyr::select(dplyr::all_of(summary_columns)) |>
+    dplyr::select(dplyr::all_of(summary_columns), dplyr::any_of(position_column_names())) |>
     dplyr::collect() |>
     dplyr::semi_join(refs, by = c("variable", "reference_datetime")) |>
     dplyr::semi_join(sites, by = c("variable", "site_id"))
@@ -423,7 +426,8 @@ scored_forecasts <- function(scores, sites, now, lookback) {
   scores |>
     dplyr::filter(.data$site_id %in% !!unique(sites$site_id)) |>
     dplyr::inner_join(refs, by = c("variable", "reference_datetime")) |>
-    dplyr::select(dplyr::all_of(c(summary_columns, "observation"))) |>
+    dplyr::select(dplyr::all_of(c(summary_columns, "observation")),
+                  dplyr::any_of(position_column_names())) |>
     dplyr::collect() |>
     dplyr::semi_join(sites, by = c("variable", "site_id"))
 }

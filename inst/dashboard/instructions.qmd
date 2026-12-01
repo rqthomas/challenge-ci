@@ -10,7 +10,8 @@ source("R/setup.R")
 knitr::opts_chunk$set(echo = TRUE)
 themes <- unique(unlist(purrr::map(cfg$target_groups, "theme")))
 use_github <- !is.null(cfg$submissions$repos$registry)
-use_bucket <- !isFALSE(cfg$submissions$use_bucket)
+# A bucket that is not public (organizers' uploads only) is not offered to participants.
+use_bucket <- !isFALSE(cfg$submissions$use_bucket) && !isFALSE(cfg$submissions$bucket$public)
 horizons <- range(variables$max_horizon)
 ```
 

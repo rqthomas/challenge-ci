@@ -11,7 +11,7 @@
 
 import { h, mount } from '../dom.js';
 import * as data from '../data.js';
-import { boot, chips, empty, variableLabel } from '../common.js';
+import { boot, chips, empty, variableLabel, positionSelect } from '../common.js';
 import { codeBlock } from '../snippets.js';
 import { forecastChart } from '../chart.js';
 import { dayYear, integer, MS_DAY } from '../fmt.js';
@@ -64,7 +64,7 @@ function variablePicker(variables, selected, onPick) {
 // One group: variable, site and range choices over the chart. The data of a
 // variable are fetched when it is first chosen.
 function card(variables, focal) {
-  const state = { variable: variables[0].id, site: null, range: 'all' };
+  const state = { variable: variables[0].id, site: null, position: null, range: 'all' };
   const loaded = new Map();
   const head = h('div');
   const body = h('div');
@@ -93,7 +93,14 @@ function card(variables, focal) {
         sites.length > 1 ? chips(sites.map((s) => ({ value: s, label: s })), state.site, (s) => { state.site = s; draw(); }, { round: true }) : null,
         chips(RANGES.map((r) => ({ value: r.value, label: r.label })), state.range, (r) => { state.range = r; draw(); }, { round: true })));
     if (!state.site) { mount(body, empty('No observations are available yet.')); return; }
-    const series = file.sites[state.site];
+    // With positions (depths, grid cells), each is its own series.
+    const positions = file.sites[state.site].positions || [];
+    if (positions.length && !positions.some((p) => p.key === state.position)) state.position = positions[0].key;
+    const series = positions.length ? positions.find((p) => p.key === state.position) : file.sites[state.site];
+    if (positions.length > 1) {
+      head.append(positionSelect(positions, state.position, (key) => { state.position = key; draw(); },
+        { id: `position-${variable.id}` }));
+    }
     const times = series.t.map((t) => Date.parse(t));
     const last = times[times.length - 1];
     const days = RANGES.find((r) => r.value === state.range).days;
@@ -101,7 +108,7 @@ function card(variables, focal) {
       .filter((o) => o.x >= -days && Number.isFinite(o.y));
     const first = obs.length ? obs[0].x : -1;
     mount(body,
-      h('div', { class: 'small muted' }, `${integer(series.v.length)} observations at ${state.site}, the latest on ${dayYear(last)}`),
+      h('div', { class: 'small muted' }, `${integer(series.v.length)} observations at ${state.site}${series.label ? `, ${series.label}` : ''}, the latest on ${dayYear(last)}`),
       obs.length
         ? forecastChart({
           series: [], obs, reference: last, referenceLine: false, xRange: [first, -first * 0.01],

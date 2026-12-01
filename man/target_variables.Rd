@@ -11,7 +11,10 @@ target_variables(cfg)
 }
 \value{
 A tibble with columns \code{group}, \code{variable}, \code{duration},
-\code{max_horizon} (in days), \code{targets_file}, \code{var_doi} and \code{var_citation}.
+\code{max_horizon} (in days), \code{targets_file}, \code{var_doi}, \code{var_citation} and
+\code{theme} (the variable's own \code{theme}, else its group's; in a challenge that
+uses themes, a group without one is its own, its lower-case name; in one
+that uses none, \code{NA}; see \code{\link[=variable_themes]{variable_themes()}}).
 }
 \description{
 Each target group lists \code{variable}, \code{duration} and \code{max_horizon} as parallel

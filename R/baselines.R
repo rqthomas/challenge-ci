@@ -171,10 +171,11 @@ baseline_weekly_climatology <- function(targets, reference_date, horizon,
 #' reference date are kept.
 #'
 #' @inheritParams baseline_climatology
-#' @param transform Named list of transformations by variable: `"log"`,
-#'   `"log1p"` or `"sqrt"`. Unlisted variables are modelled untransformed.
-#' @param log_floor Before a log transformation, observations at or below zero
-#'   are set to this value.
+#' @param transform `"none"`, `"log"`, `"log1p"` or `"sqrt"`: one for every
+#'   variable, or a named list by variable (unlisted ones are modelled
+#'   untransformed).
+#' @param log_floor Before `"log"`, observations at or below zero are set to
+#'   this value; before `"log1p"`, at or below -1 to `log_floor - 1`.
 #' @param n_members Bootstrapped paths.
 #' @return Forecast rows with family `ensemble`, one parameter per path.
 #' @export
@@ -184,13 +185,9 @@ baseline_persistence_rw <- function(targets, reference_date, horizon,
   rlang::check_installed(c("fable", "fabletools", "tsibble"))
   end_date <- reference_date + horizon
   data <- dplyr::filter(targets, !is.na(.data$observation))
-  data$how <- vapply(data$variable, function(v) transform[[v]] %||% "none", character(1))
-  data <- data |>
-    dplyr::mutate(
-      datetime = as.Date(.data$datetime),
-      observation = dplyr::if_else(.data$how == "log" & .data$observation <= 0,
-                                   log_floor, .data$observation)
-    ) |>
+  data$how <- vapply(data$variable, \(v) transform_for(transform, v), character(1))
+  data <- floor_for_transform(data, log_floor) |>
+    dplyr::mutate(datetime = as.Date(.data$datetime)) |>
     # A random walk needs at least two observations.
     dplyr::filter(dplyr::n() >= 2, .by = c("site_id", "variable"))
 
@@ -225,39 +222,113 @@ baseline_persistence_rw <- function(targets, reference_date, horizon,
                      parameter = as.character(.data$.rep), prediction = .data$.sim)
 }
 
-#' Historical mean forecast (weekly, bootstrapped)
+#' Historical mean forecast
 #'
-#' Fits the mean of `log(observation + 1)` for each site and variable with
-#' `fable::MEAN()` and simulates `n_members` bootstrapped values for each week
-#' after the reference date.
+#' Fits the mean of each site and variable's observations before the reference
+#' date (`fable::MEAN()`) and forecasts every step up to `horizon` days ahead,
+#' daily or weekly as the series is. With `family = "ensemble"` (the default),
+#' `n_members` bootstrapped values per step, on the `transform`ed scale and
+#' back-transformed; with `family = "normal"`, the mean and standard deviation
+#' of the observations as `mu` and `sigma` (no transformation). A series needs
+#' at least two observations.
+#'
+#' Until v0.2.0 this method always modelled `log(observation + 1)`; that is now
+#' `transform: log1p`.
 #'
 #' @inheritParams baseline_climatology
-#' @param n_members Bootstrapped values per week.
-#' @return Forecast rows with family `ensemble`, one parameter per member.
+#' @param transform `"none"`, `"log"`, `"log1p"` or `"sqrt"`: one for every
+#'   variable, or a named list by variable (unlisted ones: `"none"`).
+#' @param log_floor Before `"log"`, observations at or below zero are set to
+#'   this value; before `"log1p"`, at or below -1 to `log_floor - 1`.
+#' @param family `"ensemble"` or `"normal"`.
+#' @param n_members Bootstrapped values per step (ensemble only).
+#' @return Forecast rows: family `ensemble` (one parameter per member) or
+#'   `normal` (`mu`, `sigma`).
 #' @export
-baseline_mean <- function(targets, reference_date, horizon, n_members = 500) {
-  rlang::check_installed(c("fable", "fabletools", "tsibble"))
+baseline_mean <- function(targets, reference_date, horizon, transform = "none",
+                          log_floor = 1e-5, family = c("ensemble", "normal"),
+                          n_members = 500) {
+  family <- rlang::arg_match(family)
   data <- targets |>
     dplyr::filter(!is.na(.data$observation)) |>
     dplyr::transmute(.data$site_id, .data$variable,
-                     datetime = as.Date(.data$datetime), .data$observation)
-  # An empty row at the reference date makes every series end there, so the
-  # simulated weeks start the week after it.
-  ends <- data |>
-    dplyr::distinct(.data$site_id, .data$variable) |>
-    dplyr::mutate(datetime = reference_date, observation = NA_real_)
-  ts <- dplyr::bind_rows(dplyr::filter(data, .data$datetime < reference_date), ends) |>
-    tsibble::as_tsibble(key = c("site_id", "variable"), index = "datetime")
+                     datetime = as.Date(.data$datetime), .data$observation) |>
+    dplyr::filter(.data$datetime < reference_date) |>
+    dplyr::filter(dplyr::n() >= 2, .by = c("site_id", "variable"))
+  if (nrow(data) == 0) return(empty_baseline())
 
-  ts |>
-    fabletools::model(mean = fable::MEAN(log(observation + 1))) |>
+  if (family == "normal") {
+    if (any(vapply(unique(data$variable), \(v) transform_for(transform, v), "") != "none")) {
+      cli::cli_abort("The mean baseline's {.val normal} family takes no {.arg transform}.")
+    }
+    # The step of each series: a week for weekly targets, else a day.
+    weekly <- function(dates) all(as.numeric(diff(sort(unique(dates)))) %% 7 == 0)
+    stats_by <- data |>
+      dplyr::summarise(mu = mean(.data$observation), sigma = stats::sd(.data$observation),
+                       step = if (weekly(.data$datetime)) 7 else 1,
+                       .by = c("site_id", "variable"))
+    forecast <- stats_by |>
+      dplyr::reframe(datetime = reference_date + seq(.data$step, horizon, by = .data$step),
+                     mu = .data$mu, sigma = .data$sigma, .by = c("site_id", "variable"))
+    return(dplyr::bind_rows(
+      dplyr::mutate(forecast, parameter = "mu", prediction = .data$mu),
+      dplyr::mutate(forecast, parameter = "sigma", prediction = .data$sigma)
+    ) |>
+      dplyr::mutate(family = "normal") |>
+      dplyr::select("site_id", "variable", "datetime", "family", "parameter", "prediction"))
+  }
+
+  rlang::check_installed(c("fable", "fabletools", "tsibble"))
+  data$how <- vapply(data$variable, \(v) transform_for(transform, v), character(1))
+  data <- floor_for_transform(data, log_floor)
+  # Series that need the same transformation share one model fit.
+  purrr::map(split(data, data$how), function(series) {
+    # An empty row at the reference date makes every series end there, so the
+    # simulated steps start the one after it.
+    ends <- series |>
+      dplyr::distinct(.data$site_id, .data$variable) |>
+      dplyr::mutate(datetime = reference_date, observation = NA_real_)
+    ts <- dplyr::bind_rows(dplyr::select(series, -"how"), ends) |>
+      tsibble::as_tsibble(key = c("site_id", "variable"), index = "datetime")
+    fit <- switch(series$how[1],
+      none = fabletools::model(ts, mean = fable::MEAN(observation)),
+      log = fabletools::model(ts, mean = fable::MEAN(log(observation))),
+      log1p = fabletools::model(ts, mean = fable::MEAN(log(observation + 1))),
+      sqrt = fabletools::model(ts, mean = fable::MEAN(sqrt(observation))),
+      cli::cli_abort("Unknown transform {.val {series$how[1]}}.")
+    )
     # A time span, not a number of steps: fable converts it with each series'
-    # own interval, as the original model's h = "1 year" did.
-    fabletools::generate(h = paste(horizon, "days"), bootstrap = TRUE, times = n_members) |>
-    tibble::as_tibble() |>
+    # own interval (daily or weekly).
+    fabletools::generate(fit, h = paste(horizon, "days"), bootstrap = TRUE, times = n_members) |>
+      tibble::as_tibble()
+  }) |>
+    purrr::list_rbind() |>
     dplyr::transmute(.data$site_id, .data$variable,
                      datetime = .data$datetime, family = "ensemble",
                      parameter = as.character(.data$.rep), prediction = .data$.sim)
+}
+
+# The transform a method applies to one variable: `transform` is one value for every
+# variable, or a named list by variable (unlisted ones: "none").
+transform_for <- function(transform, variable) {
+  if (rlang::is_string(transform)) return(transform)
+  as.character(transform[[variable]] %||% "none")
+}
+
+# Before a log, values outside its domain are moved just inside it.
+floor_for_transform <- function(data, log_floor) {
+  dplyr::mutate(data, observation = dplyr::case_when(
+    .data$how == "log" & .data$observation <= 0 ~ log_floor,
+    .data$how == "log1p" & .data$observation <= -1 ~ log_floor - 1,
+    TRUE ~ .data$observation
+  ))
+}
+
+# A method's result with no rows.
+empty_baseline <- function() {
+  tibble::tibble(site_id = character(), variable = character(),
+                 datetime = as.Date(character()), family = character(),
+                 parameter = character(), prediction = numeric())
 }
 
 #' The baseline methods a config can name
@@ -282,7 +353,9 @@ baseline_methods <- function() {
 #' @param vars The group's rows of [target_variables()].
 #' @inheritParams config_get
 #' @param today The date the forecast is made.
-#' @return The forecast in the standard submission format.
+#' @return The forecast in the standard submission format, with the
+#'   challenge's position columns: each method runs per site, variable and
+#'   position.
 #' @export
 run_baseline <- function(baseline, targets, vars, cfg, today = Sys.Date()) {
   method <- baseline_methods()[[baseline$method]]
@@ -303,11 +376,29 @@ run_baseline <- function(baseline, targets, vars, cfg, today = Sys.Date()) {
   reference_date <- reference_date_for(duration, today)
 
   extra <- args[setdiff(names(args), c("variables", "horizon"))]
+  targets <- dplyr::filter(targets, .data$variable %in% variables)
+  # A series is a site, a variable and a position (depth, grid cell): each
+  # (site, position) gets a series id the methods use as their site, and the
+  # site and position are put back afterwards.
+  positions <- intersect(position_columns(cfg), names(targets))
+  series <- NULL
+  if (length(positions) > 0) {
+    series <- dplyr::distinct(targets[c("site_id", positions)])
+    series$.series <- sprintf("series%08d", seq_len(nrow(series)))
+    targets <- targets |>
+      dplyr::left_join(series, by = c("site_id", positions), na_matches = "na") |>
+      dplyr::mutate(site_id = .data$.series)
+  }
   forecast <- do.call(method, c(list(
-    targets = dplyr::filter(targets, .data$variable %in% variables),
+    targets = targets,
     reference_date = reference_date,
     horizon = horizon
   ), extra))
+  if (!is.null(series)) {
+    forecast <- forecast |>
+      dplyr::rename(.series = "site_id") |>
+      dplyr::left_join(series, by = ".series")
+  }
 
   forecast |>
     dplyr::filter(!is.na(.data$prediction)) |>
@@ -317,7 +408,8 @@ run_baseline <- function(baseline, targets, vars, cfg, today = Sys.Date()) {
       datetime = as.POSIXct(format(.data$datetime), tz = "UTC"),
       reference_datetime = as.POSIXct(format(reference_date), tz = "UTC"),
       duration = !!duration,
-      .data$site_id, .data$family, .data$parameter, .data$variable, .data$prediction
+      .data$site_id, dplyr::across(dplyr::all_of(positions)),
+      .data$family, .data$parameter, .data$variable, .data$prediction
     )
 }
 

@@ -28,15 +28,27 @@ export function variableLabel(v) {
 
 // <select> of variables grouped by target group. `onChange(variable)`.
 export function variableSelect(meta, selectedId, onChange, { id = 'variable' } = {}) {
-  const groups = [...new Set(meta.variables.map((v) => v.group))];
+  const option = (v) => {
+    const opt = h('option', { value: v.id }, variableLabel(v));
+    if (v.id === selectedId) opt.selected = true;
+    return opt;
+  };
   const select = h('select', { class: 'select', id, 'aria-label': 'Variable', onChange: (e) => onChange(e.target.value) },
-    groups.map((g) => h('optgroup', { label: g },
-      meta.variables.filter((v) => v.group === g).map((v) => {
-        const opt = h('option', { value: v.id }, variableLabel(v));
-        if (v.id === selectedId) opt.selected = true;
-        return opt;
-      }))));
+    hasThemes(meta)
+      // Organised by theme; a variable without one goes under "Other".
+      ? [...new Set(meta.variables.map(themeTitle))].map((t) => h('optgroup', { label: t },
+        meta.variables.filter((v) => themeTitle(v) === t).map(option)))
+      : meta.variables.map(option));
   return select;
+}
+
+// Themes are optional labels that organise variables (see docs/dashboard-data.md).
+export function hasThemes(meta) {
+  return meta.variables.some((v) => v.theme_title);
+}
+
+export function themeTitle(v) {
+  return v.theme_title || 'Other';
 }
 
 export function findVariable(meta, id) {
@@ -49,6 +61,18 @@ export function chips(options, selected, onPick, { round = false } = {}) {
     type: 'button', class: `chip${round ? ' chip-round' : ''}`, 'aria-pressed': String(o.value === selected),
     onClick: () => onPick(o.value),
   }, o.label)));
+}
+
+// The position chooser (a depth, a grid cell) for files that list `positions`: a labelled
+// select, since a challenge can have many positions.
+export function positionSelect(positions, selectedKey, onChange, { id = 'position' } = {}) {
+  const select = h('select', { class: 'select', id, 'aria-label': 'Position', onChange: (e) => onChange(e.target.value) },
+    positions.map((p) => {
+      const opt = h('option', { value: p.key }, p.label);
+      if (p.key === selectedKey) opt.selected = true;
+      return opt;
+    }));
+  return h('div', null, h('label', { class: 'field-label', for: id, style: 'margin-top:18px;display:block' }, 'Position'), select);
 }
 
 export function typePill(type, baseline) {

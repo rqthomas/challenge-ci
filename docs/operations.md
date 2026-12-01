@@ -654,6 +654,17 @@ files in a registered folder are read, up to `submissions$repos$max_file_mb`, an
 repository's other files are ignored. A Git LFS pointer is reported as invalid.
 The record is written every few files (and at the end), not after each file.
 
+**Idle repositories cost almost nothing.** A contributor who stops submitting does nothing:
+there is no form. Before cloning a repository, the stage asks for its default branch's commit
+with `git ls-remote` (about 0.2 s). If every file at that commit has been handled already, it
+uses the copy of `challenge-model.yaml` it kept and does not clone; so do the catalog and
+dashboard stages. A repository that has become private or been deleted keeps its model page
+from that copy; the warning is given once, and after 14 days it is listed in the submissions
+log, so it can be removed from the registry (or left: it costs nothing). The record is
+`<processed_submissions>_repos.csv` (repository, commit read, its `challenge-model.yaml`, when
+it became unreadable); a commit counts as read only when no file at it is left for a later run
+or failed. If the record is lost, every repository is cloned once and it is rebuilt.
+
 **What submitters see.** `<forecasts_bucket>/submission_results/<model_id>.csv`
 lists what happened to each file (`processed`, `invalid` with the reason,
 `skipped`, ...), the rows kept and dropped, and the repository it came from
@@ -661,6 +672,33 @@ lists what happened to each file (`processed`, `invalid` with the reason,
 `?challengeci::write_submission_results`). A repository whose
 `challenge-model.yaml` is missing or invalid is reported in
 `repo_<host>_<owner>_<name>.csv` until it is fixed.
+
+## An organizers-only submissions bucket
+
+Organizers who run many models of their own (statistical baselines, weather driver
+models) can upload them to the submissions bucket instead of committing forecasts
+to a repository. To keep that route to the organizers:
+
+1. Set `submissions$bucket$public: false`. The Participate and Instructions pages
+   then describe only the repository route, and the registration bot refuses
+   `location: bucket`. Remove the bucket choice from the challenge's copy of the
+   issue form too.
+2. Create one repository for the organizers' models with a `challenge-model.yaml`
+   listing every model id, and have a maintainer commit its registry row with
+   `location: bucket`. Bucket files are accepted only for model ids claimed by such
+   a row.
+3. In that repository, add the submissions store's write key as repository secrets
+   (named as in the config's `credentials: submissions:`; by default
+   `AWS_ACCESS_KEY_SUBMISSIONS` and `AWS_SECRET_ACCESS_KEY_SUBMISSIONS`) and upload
+   each forecast with `challenge submit <file>` (or `submit_forecast()` in the R
+   tools). The file is checked first and uploaded under its own name; any name
+   ending in `.csv`, `.csv.gz` or `.parquet` works.
+4. Set `submissions$bucket$anonymous_access: false` when the key can read and delete
+   (anonymous deletes fail on OSN).
+
+The key can write to the whole bucket, so anyone with write access to that
+repository can submit as any of its models. Keep the repository's collaborators to
+the organizers, and rotate the key if one leaves.
 
 ## A private bucket
 

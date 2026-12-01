@@ -106,7 +106,18 @@ schema, variable, site_id, updated
 obs   {t[], v[]}            observations at the site, the last 120 days, or as far back as the
                             earlier forecast and its horizon need (full ISO times)
 sets[] {id, reference, days?, models {<model_id>: {d[], m[], l[], u[]}}}
+positions[]? {key, label, position {<column>: value}, obs, sets}
 ```
+
+`positions` is there only for a challenge with position columns (`key_columns`:
+depths, grid cells). Each entry holds the observations and forecasts at one
+position, in the same form as the top-level `obs` and `sets`, which repeat the
+first entry's so a reader that knows nothing of positions still draws one.
+`position` gives the values by column name (`{"z": 1.5, "z_ref": "depth_m"}`,
+`{"lat": 45.1, "lon": -84.2}`), and is empty (`{}`) for a variable with no
+position; `key` is stable (`z=1.5;z_ref=depth_m`, or `none`) for links and saved
+choices, and `label` is for people (`1.5 m deep`). Entries are ordered by their
+values, rows with no position last.
 
 `id` is `latest` (the newest forecast made at least `settle_days` days ago,
 two by default, so most models have submitted), `earlier` (the forecast every model
@@ -123,8 +134,12 @@ significant digits.
 
 ```text
 schema, variable, updated
-sites { <site_id>: {t[], v[]} }      every focal site of the variable's group
+sites { <site_id>: {t[], v[], positions[]?} }   every focal site of the variable's group
 ```
+
+With position columns, a site also has `positions[]`, each `{key, label,
+position, t[], v[]}` as for the forecast files; its own `t` and `v` are the
+first position's.
 
 All of a site's history, oldest first: `t` the times (`YYYY-MM-DD` when every
 time is midnight UTC, as for daily and longer targets, otherwise full ISO
@@ -188,6 +203,20 @@ maps each name to `{sources[], last, models[]}` so a visitor can look up their
 repository (`github:owner/repo`) or a model id. These come from
 `<forecasts_bucket>/submission_results/` (see `write_submission_results()`).
 They list file names and reasons, never forecasts.
+
+## The aggregate score table
+
+The leaderboards, and every number the pages show about scores, come from one
+aggregation of the bundled scores (`leaderboard_rows()`): one row per scored
+forecast row, with `variable`, `model_id`, `site_id`, the position columns when
+the challenge has them, `reference_datetime`, `datetime`, `horizon` (days),
+`date` (the forecast date), `crps`, and the baseline's `crps_base` at the same
+site, position and times (`matched` says there was one). Means are taken from
+sums of these rows, so every site and every position weighs the same.
+
+This table is the interface between scoring and the pages: another way of
+scoring (for example scoring gridded forecasts as rasters) that produced rows
+of this shape would feed the leaderboards with no change after it.
 
 ## Changing the contract
 

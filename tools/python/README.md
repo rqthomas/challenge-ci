@@ -21,14 +21,15 @@ Run from the repository's top folder, which has `challenge.yaml`:
 
 | Command | What it does |
 |---|---|
-| `challenge check-forecast FILE` | Checks a forecast file before you push it: the columns the challenge needs, one model, dates, the family's parameters, duplicates, and (with the challenge's configuration) the rows the challenge would keep and drop. |
+| `challenge check-forecast FILE` | Checks a forecast file before you push it: the columns the challenge needs, one model, dates, the family's parameters, duplicates, and (with the challenge's configuration) its position columns (`z`/`z_ref`, `lat`/`lon`, ...), the columns it refuses, its limit on rows per file, and the rows it would keep and drop. |
 | `challenge check-model` | Checks the model description in `challenge-model.yaml` against the challenge's own questions and valid answers. `--questions` lists them. |
 | `challenge cleanup` | Deletes forecast files from `forecasts/` once every challenge has processed them. `--dry-run` first. |
+| `challenge submit FILE` | For a challenge's bucket route (such as organizers' models): checks the file and, with no problem, uploads it under its own name to the challenge's submissions bucket, with the key from the environment variables the challenge's configuration names. `--dry-run` uploads nothing. Needs `[s3]`. |
 | `challenge settings` | Prints the targets, sites and results addresses found from `challenge.yaml`. |
 | `challenge weather list` / `history` / `forecast` | Daily NOAA GEFS weather at your sites, any of its 27 variables, from [dynamical.org](https://dynamical.org) (needs `[weather]`). `history` is the weather the sites had (from the GEFS analysis); `forecast` is each of the 31 ensemble members; exit status 75 means the run asked for is not complete yet, so try again later. |
 
-`challenge.yaml` names the challenge: its `project_id`, its `theme` and its configuration file (a path or an
-address). Everything else is found from there; see the example submission
+`challenge.yaml` names the challenge: its `project_id` and its configuration file (a path or an
+address), and, for a challenge with several target groups, which one: `group`, `theme` or `variable`. Everything else is found from there; see the example submission
 ([challenge-template-example-submission](https://github.com/rqthomas/challenge-template-example-submission)).
 
 In Python: `from challenge_tools import settings` (`settings.url("targets_url")`) and

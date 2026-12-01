@@ -5,7 +5,7 @@
 \alias{close_registry}
 \title{Read every registered repository}
 \usage{
-load_registry(cfg, repos = read_forecast_repos(cfg))
+load_registry(cfg, repos = read_forecast_repos(cfg), state = NULL)
 
 close_registry(registry)
 }
@@ -14,13 +14,20 @@ close_registry(registry)
 
 \item{repos}{The registry. Defaults to \code{\link[=read_forecast_repos]{read_forecast_repos()}}.}
 
+\item{state}{The repository state record (\code{\link[=read_repo_state]{read_repo_state()}}), or \code{NULL}.
+With it, a repository whose commit (\verb{git ls-remote}) is unchanged, or that
+cannot be read, is not cloned: its \code{challenge-model.yaml} is taken from the
+record. Without it, every repository is cloned.}
+
 \item{registry}{The result of \code{load_registry()}.}
 }
 \value{
 A list with \code{entries} (one per usable repository: \code{repo},
 \code{location}, \code{handle}, \code{tree}, \code{models}), \code{models} (every model with its
-\code{repo}, \code{location}, \code{path} and the metadata answers) and \code{registrations}
-(one row per repository outcome, in the format of the published results).
+\code{repo}, \code{location}, \code{path} and the metadata answers), \code{registrations}
+(one row per repository outcome, in the format of the published results),
+\code{state} (the updated record) and \code{pending} (the commit of each repository
+whose files are still to be handled).
 }
 \description{
 Opens each repository in the registry (a shallow clone, see git_repos.R),

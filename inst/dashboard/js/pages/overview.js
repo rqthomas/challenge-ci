@@ -116,7 +116,7 @@ export function init() {
             h('h2', null, 'What to forecast'),
             meta.variables.map((v) => h('div', { style: 'padding:10px 0;border-top:1px solid var(--line)' },
               h('div', { style: 'font-weight:500' }, variableLabel(v)),
-              h('div', { class: 'small muted' }, `${v.group} · up to ${v.max_horizon} days ahead`))),
+              h('div', { class: 'small muted' }, `${v.theme_title ? `${v.theme_title} · ` : ''}up to ${v.max_horizon} days ahead`))),
             h('a', { href: 'targets.html', style: 'display:inline-block;margin-top:10px;font-weight:500;text-decoration:none' }, 'Targets and sites →'))),
         h('div', { class: 'card' },
           h('h2', null, 'Recent activity'),

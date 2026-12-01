@@ -250,3 +250,30 @@ test_that("the public contact of a model is their name if allowed, else the repo
   expect_equal(model_producer(cfg, list(public_contact = "No", contact_name = "A"), "https://code"),
                list(url = "https://example.org/c/", name = "Challenge"))
 })
+
+test_that("without themes, variable collections sit directly under the kind", {
+  out <- withr::local_tempdir()
+  cfg <- catalog_test_config()
+  cfg$target_groups$Lakes$theme <- NULL
+  inventory <- list(summaries = fake_inventory("2024-02-01", "2024-06-01"),
+                    scores = fake_inventory("2024-01-15", "2024-04-01"))
+  registered <- tibble::tibble(model_id = "m1", code_url = NA_character_, public_contact = "Yes",
+                               contact_name = "Ana", description = "A test model")
+  metadata <- tibble::tibble(variable = c("temperature", "oxygen", "richness"),
+                             duration = c("P1D", "P1D", "P1W"),
+                             long_name = c("Water_temperature", "Dissolved_oxygen", "Bird_richness"),
+                             description = "a variable")
+  schema <- tibble::tibble(name = c("datetime", "prediction"), type = list("timestamp[us]", "double"))
+  build_root_catalog(cfg, out)
+  build_model_collection("forecasts", cfg, inventory, read_sites(cfg), registered,
+                         catalog_variables(cfg, metadata), out, schema = schema)
+  root <- file.path(out, "forecasts")
+  top <- read_json(root, "collection.json")
+  children <- Filter(function(l) l$rel == "child", top$links)
+  expect_equal(vapply(children, `[[`, "", "href"), "Daily_Water_temperature/collection.json")
+  item <- read_json(root, "Daily_Water_temperature", "models", "m1.json")
+  root_link <- Filter(function(l) l$rel == "root", item$links)[[1]]
+  expect_equal(root_link$href, "../../../catalog.json")         # one level less than with themes
+  collection <- read_json(root, "Daily_Water_temperature", "collection.json")
+  expect_equal(Filter(function(l) l$rel == "root", collection$links)[[1]]$href, "../../catalog.json")
+})

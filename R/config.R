@@ -4,6 +4,21 @@
 # neon4cast package reads it from GitHub main), so new settings are always
 # added as new keys. Existing keys keep their names and meanings.
 
+# Read a config-like YAML file. R's yaml package follows YAML 1.1, where a bare
+# `y` or `n` is a boolean, so `key_columns: [x, y]` would read as `[x, TRUE]`.
+# These stay text here, as they do in Python's PyYAML (which the tools use);
+# `yes`, `no`, `true` and `false` are still booleans.
+read_config_yaml <- function(path) {
+  keep_letter <- function(letters, value) {
+    force(value)
+    function(x) if (x %in% letters) x else value
+  }
+  yaml::read_yaml(path, handlers = list(
+    "bool#yes" = keep_letter(c("y", "Y"), TRUE),
+    "bool#no" = keep_letter(c("n", "N"), FALSE)
+  ))
+}
+
 #' Path to the challenge configuration file
 #'
 #' Uses the environment variable `CHALLENGE_CONFIG` when it is set and
@@ -40,7 +55,7 @@ read_config <- function(path = config_path(), validate = TRUE) {
       "i" = "Run from the repository root or set {.envvar CHALLENGE_CONFIG}."
     ))
   }
-  user <- yaml::read_yaml(path)
+  user <- read_config_yaml(path)
   # `submissions$github` is the old name of `submissions$repos`.
   if (!is.null(user$submissions$github)) {
     user$submissions$repos <- utils::modifyList(user$submissions$github,
@@ -96,7 +111,10 @@ config_defaults <- function() {
       use_bucket = TRUE,
       baselines_destination = "submissions_bucket",
       results_max_rows = 200,
-      bucket = list(delete_processed = TRUE),
+      # From the size measurements (dev/size_measurements.R): 5 million rows take about
+      # 6.6 GB at intake, within a 16 GB GitHub runner; 10 million take 10.7 GB.
+      max_rows = 5e6,
+      bucket = list(delete_processed = TRUE, anonymous_access = TRUE, public = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
                    issue_registration = FALSE, pub_datetime = "processed",
                    allowed_hosts = c("github.com", "gitlab.com", "bitbucket.org",
@@ -171,6 +189,7 @@ group_config <- function(cfg, group) {
 #' @return `cfg` with the groups filled in.
 #' @export
 resolve_target_groups <- function(cfg) {
+  cfg <- implicit_target_group(cfg)
   for (name in names(cfg[["target_groups"]])) {
     group <- cfg[["target_groups"]][[name]]
     vars <- group$group_vars
@@ -205,6 +224,22 @@ resolve_target_groups <- function(cfg) {
     }
     cfg[["target_groups"]][[name]] <- group
   }
+  cfg
+}
+
+# A challenge with one targets unit may list its variables at the top level
+# (`variables:`, in the `group_vars` form) with the group's settings beside them
+# (`targets_script`, `focal_sites`, ...), instead of naming a group. They are read
+# as one group named `targets`. A config with `target_groups` is left as it is.
+implicit_group_keys <- c("targets_script", "targets_large_runner", "focal_sites", "sites_column",
+                         "baselines", "targets_file", "targets_parquet_file", "thumbnail_link",
+                         "thumbnail_title", "grid", "theme")
+
+implicit_target_group <- function(cfg) {
+  if (length(cfg[["target_groups"]]) > 0 || length(cfg[["variables"]]) == 0) return(cfg)
+  group <- c(list(group_vars = cfg[["variables"]]),
+             purrr::compact(cfg[intersect(implicit_group_keys, names(cfg))]))
+  cfg[["target_groups"]] <- list(targets = group)
   cfg
 }
 
@@ -277,7 +312,10 @@ group_var_baselines <- function(group) {
 #'
 #' @inheritParams config_get
 #' @return A tibble with columns `group`, `variable`, `duration`,
-#'   `max_horizon` (in days), `targets_file`, `var_doi` and `var_citation`.
+#'   `max_horizon` (in days), `targets_file`, `var_doi`, `var_citation` and
+#'   `theme` (the variable's own `theme`, else its group's; in a challenge that
+#'   uses themes, a group without one is its own, its lower-case name; in one
+#'   that uses none, `NA`; see [variable_themes()]).
 #' @export
 #' @examples
 #' \dontrun{
@@ -293,6 +331,11 @@ target_variables <- function(cfg) {
         as.character(purrr::pluck(settings, "group_vars", v, field, .default = NA))
       })
     }
+    # A variable's theme: its own (`group_vars$<v>$theme`), else its group's
+    # `theme`, else none (NA). Themes only organise the pages and the catalog.
+    themes <- var_info("theme")
+    group_theme <- if (rlang::is_string(settings$theme)) settings$theme else NA_character_
+    themes[is.na(themes)] <- group_theme
     tibble::tibble(
       group = group_name,
       variable = variables,
@@ -300,10 +343,22 @@ target_variables <- function(cfg) {
       max_horizon = as.numeric(unlist(settings$max_horizon)),
       targets_file = settings$targets_file %||% NA_character_,
       var_doi = var_info("var_doi"),
-      var_citation = var_info("var_citation")
+      var_citation = var_info("var_citation"),
+      theme = themes
     )
   }) |>
-    purrr::list_rbind()
+    purrr::list_rbind() |>
+    fill_group_themes()
+}
+
+# In a challenge that uses themes, a group without one is its own theme (its
+# lower-case name, as file names have always used): so a challenge's groups read
+# as themes, as before. A challenge with no theme anywhere keeps none.
+fill_group_themes <- function(vars) {
+  if (nrow(vars) == 0 || all(is.na(vars$theme))) return(vars)
+  missing <- is.na(vars$theme)
+  vars$theme[missing] <- tolower(vars$group[missing])
+  vars
 }
 
 #' Check a challenge configuration
@@ -318,9 +373,16 @@ target_variables <- function(cfg) {
 #' * a duration is not an ISO 8601 duration such as `P1D`, `P1W` or `PT30M`;
 #' * a `max_horizon` is not a positive number;
 #' * the same variable and duration appear twice, so its horizon is ambiguous;
-#' * `catalog_config$catalog_branch` is not a branch name.
+#' * `catalog_config$catalog_branch` is not a branch name;
+#' * a position setting is wrong: an unknown or unpaired column in
+#'   `key_columns`, more than one horizontal system, a `key_column_rules` entry
+#'   that is not allowed, x/y without a `crs`, a group `grid` that is incomplete
+#'   or whose cell centres are not distinct at the column's `digits`, or a
+#'   `rejected_columns` entry that is not a message or names a column the format
+#'   needs (see [position_rules()]).
 #'
 #' Warnings (probably a mistake, but the CI still runs):
+#' * i/j are used but no group describes its `grid`;
 #' * a variable has no `group_vars` entry, or the `group_vars` entry gives a
 #'   different `duration` or `max_horizon` from the group's arrays;
 #' * a `group_vars` entry names a variable that is not in the group;
@@ -433,6 +495,17 @@ config_problems <- function(cfg) {
                        error = function(e) NA))) {
     add("error", "submissions$bucket$strict_from", "must be a date, YYYY-MM-DD")
   }
+  max_rows <- cfg$submissions$max_rows
+  if (!is.null(max_rows) && !(is.numeric(max_rows) && length(max_rows) == 1 && !is.na(max_rows) &&
+                                max_rows >= 1)) {
+    add("error", "submissions$max_rows", "must be a number of rows, 1 or more")
+  }
+  for (flag in c("anonymous_access", "public")) {
+    value <- cfg$submissions$bucket[[flag]]
+    if (!is.null(value) && !rlang::is_bool(value)) {
+      add("error", paste0("submissions$bucket$", flag), "must be true or false")
+    }
+  }
   if (!is.null(cfg$submissions$bucket$delete_processed) &&
         !rlang::is_bool(cfg$submissions$bucket$delete_processed)) {
     add("error", "submissions$bucket$delete_processed", "must be true or false")
@@ -480,9 +553,18 @@ config_problems <- function(cfg) {
                "catalog_repo of its own"))
   }
 
+  for (message in supporting_data_problems(cfg)) add("error", "supporting_data", message)
+
+  # Position columns, their rules, grids and refused columns (positions.R).
+  position <- position_problems(cfg)
+  for (i in seq_len(nrow(position))) {
+    add(position$severity[i], position$key[i], position$message[i])
+  }
+
   groups <- cfg$target_groups
   if (length(groups) == 0) {
-    add("error", "target_groups", "at least one target group is required")
+    add("error", "variables", paste("the challenge has no variables: list them in `variables`",
+                                    "(one targets unit) or in `target_groups`"))
   }
 
   for (group_name in names(groups)) {

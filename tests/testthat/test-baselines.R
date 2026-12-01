@@ -193,3 +193,91 @@ test_that("an unknown baselines_destination is a config error", {
   expect_match(problems$message[problems$key == "submissions$baselines_destination"],
                "must be one of")
 })
+
+# Step 6: the general mean, shared transforms, and baselines per position.
+
+test_that("the mean with transform log1p is the v0.1 mean, draw for draw", {
+  skip_if_not_installed("fable")
+  ref <- as.Date("2026-11-16")
+  set.seed(1)
+  old <- baseline_mean_v0_1(weekly_targets(), ref, horizon = 365, n_members = 20)
+  set.seed(1)
+  new <- baseline_mean(weekly_targets(), ref, horizon = 365, transform = "log1p",
+                       n_members = 20)
+  expect_equal(nrow(new), nrow(old))
+  key <- c("site_id", "variable", "datetime", "parameter")
+  joined <- dplyr::inner_join(old, new, by = key, suffix = c("_old", "_new"))
+  expect_equal(nrow(joined), nrow(old))
+  expect_equal(joined$prediction_new, joined$prediction_old, tolerance = 1e-8)
+})
+
+test_that("the mean is untransformed by default, so values at or below -1 are fine", {
+  skip_if_not_installed("fable")
+  ref <- as.Date("2026-11-17")
+  targets <- dplyr::mutate(daily_targets(), observation = observation - 400)   # all negative
+  fc <- baseline_mean(targets, ref, horizon = 5, n_members = 10)
+  expect_false(anyNA(fc$prediction))
+  expect_equal(sort(unique(fc$datetime)), ref + 1:5)          # daily steps for daily series
+  expect_lt(mean(fc$prediction), 0)
+})
+
+test_that("the mean can be a normal forecast, daily or weekly", {
+  ref <- as.Date("2026-11-17")
+  fc <- baseline_mean(daily_targets(), ref, horizon = 3, family = "normal")
+  one <- dplyr::filter(fc, site_id == "AAAA", variable == "oxygen")
+  history <- dplyr::filter(daily_targets(), site_id == "AAAA", variable == "oxygen")
+  expect_equal(unique(one$family), "normal")
+  expect_equal(unique(one$prediction[one$parameter == "mu"]), mean(history$observation))
+  expect_equal(unique(one$prediction[one$parameter == "sigma"]), sd(history$observation))
+  expect_equal(sort(unique(one$datetime)), ref + 1:3)
+  weekly <- baseline_mean(weekly_targets(), as.Date("2026-11-16"), horizon = 21, family = "normal")
+  expect_equal(sort(unique(weekly$datetime)), as.Date("2026-11-16") + c(7, 14, 21))
+  expect_error(baseline_mean(daily_targets(), ref, 3, family = "normal", transform = "log"),
+               "takes no")
+})
+
+test_that("a series with fewer than two observations gets no mean forecast", {
+  ref <- as.Date("2026-11-17")
+  short <- tibble::tibble(site_id = "CCCC", variable = "temperature",
+                          datetime = as.POSIXct("2026-11-10", tz = "UTC"), observation = 3)
+  fc <- baseline_mean(dplyr::bind_rows(daily_targets(), short), ref, 3, family = "normal")
+  expect_false("CCCC" %in% fc$site_id)
+  expect_equal(nrow(baseline_mean(short, ref, 3, family = "normal")), 0)
+})
+
+test_that("a transform is one value or a list by variable, and logs are floored", {
+  expect_equal(transform_for("log", "anything"), "log")
+  expect_equal(transform_for(list(chla = "log"), "chla"), "log")
+  expect_equal(transform_for(list(chla = "log"), "temperature"), "none")
+  floored <- floor_for_transform(tibble::tibble(how = c("log", "log1p", "none"),
+                                                observation = c(0, -2, -5)), 1e-5)
+  expect_equal(floored$observation, c(1e-5, 1e-5 - 1, -5))
+})
+
+test_that("baselines run per site, variable and position, and keep the positions", {
+  cfg <- test_config()
+  cfg$key_columns <- c("z", "z_ref")
+  vars <- dplyr::filter(target_variables(cfg), group == "Lakes")
+  at <- function(z, z_ref, shift) {
+    dplyr::mutate(daily_targets(), z = z, z_ref = z_ref, observation = observation + shift)
+  }
+  targets <- dplyr::bind_rows(at(1, "depth_m", 0), at(5, "depth_m", 1000),
+                              at(NA_real_, NA_character_, 5000))
+  baseline <- list(model_id = "climatology", method = "climatology", schedule = "daily")
+  fc <- run_baseline(baseline, targets, vars, cfg, today = as.Date("2026-11-17"))
+  expect_equal(names(fc)[6:8], c("site_id", "z", "z_ref"))
+  mu <- fc |>
+    dplyr::filter(parameter == "mu", site_id == "AAAA", variable == "temperature") |>
+    dplyr::summarise(mu = mean(prediction), .by = c("z", "z_ref"))
+  expect_equal(nrow(mu), 3)                                  # one series per depth, and none
+  expect_gt(mu$mu[mu$z %in% 5], mu$mu[mu$z %in% 1] + 900)    # each from its own observations
+  expect_gt(mu$mu[is.na(mu$z)], 4000)
+  expect_true(all(is.na(fc$z_ref[is.na(fc$z)])))
+  expect_equal(sum(validate_forecast(fc, cfg)$severity == "error"), 0)
+
+  skip_if_not_installed("fable")
+  rw <- run_baseline(list(model_id = "persistenceRW", method = "persistence_rw",
+                          args = list(n_members = 5, horizon = 3)),
+                     targets, vars, cfg, today = as.Date("2026-11-17"))
+  expect_equal(nrow(dplyr::distinct(rw, site_id, variable, z, z_ref)), 2 * 2 * 3)
+})

@@ -86,7 +86,18 @@ merge_bundle <- function(new, old, out_file, drop_incomplete = TRUE,
     already_bundled <- dplyr::distinct(old_rows, dplyr::across(dplyr::all_of(by)))
     combined <- combined |>
       dplyr::anti_join(already_bundled, by = by, na_matches = "na")
-    combined <- dplyr::union_all(old_rows, combined)
+    if (setequal(colnames(old_rows), colnames(combined))) {
+      aligned <- dplyr::select(combined, dplyr::all_of(colnames(old_rows)))
+      combined <- dplyr::union_all(old_rows, aligned)
+    } else {
+      # The bundle and the new rows differ in columns (a challenge that added position
+      # columns): stack them by name, a missing column empty.
+      new_only <- tempfile(fileext = ".parquet")
+      on.exit(unlink(new_only), add = TRUE)
+      duckdbfs::write_dataset(combined, new_only, conn = conn)
+      combined <- duckdbfs::open_dataset(c(old, new_only), conn = conn, recursive = FALSE,
+                                         unify_schemas = TRUE)
+    }
   }
 
   duckdbfs::write_dataset(combined, out_file, conn = conn,

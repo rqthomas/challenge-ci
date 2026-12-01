@@ -1,25 +1,3 @@
-# Write a parquet file of forecast rows and return its path.
-write_rows <- function(dir, name, ...) {
-  defaults <- list(
-    site_id = "AAAA",
-    datetime = as.POSIXct("2024-03-02", tz = "UTC"),
-    parameter = "mu",
-    prediction = 1,
-    family = "normal",
-    model_id = "m",
-    reference_datetime = as.POSIXct("2024-03-01", tz = "UTC"),
-    pub_datetime = as.POSIXct("2024-03-01 12:00:00", tz = "UTC")
-  )
-  rows <- tibble::as_tibble(utils::modifyList(defaults, list(...)))
-  path <- file.path(dir, name)
-  duckdbfs::write_dataset(rows, path)
-  path
-}
-
-read_all <- function(path) {
-  duckdbfs::open_dataset(path, recursive = FALSE) |> dplyr::collect()
-}
-
 test_that("a model with no bundle yet gets one from its new rows", {
   dir <- withr::local_tempdir()
   new <- write_rows(dir, "new.parquet")

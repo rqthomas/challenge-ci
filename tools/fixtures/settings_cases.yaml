@@ -91,3 +91,66 @@
     targets_url: https://store.example/csv/lakes-targets.csv.gz
     sites_url: "{dir}/sites.csv"
     results_url: https://s3.example.org/bucket/forecasts/submission_results
+
+- name: one targets unit listed at the top level, with no theme and no group
+  config: |
+    project_id: testcast
+    endpoint: s3.example.org
+    forecasts_bucket: bucket/forecasts
+    targets_bucket: bucket/targets
+    sites: {metadata_url: sites.csv}
+    targets_script: challenge/targets/all.R
+    variables:
+      temperature: {duration: P1D, max_horizon: 30}
+      chla: {duration: P1D, max_horizon: 30}
+  settings: {project_id: testcast}
+  expect:
+    targets_url: https://s3.example.org/bucket/targets/project_id=testcast/duration=P1D/targets-targets.parquet
+    sites_url: "{dir}/sites.csv"
+    results_url: https://s3.example.org/bucket/forecasts/submission_results
+
+- name: with several groups and no themes, `group` names the one meant
+  config: |
+    project_id: testcast
+    endpoint: s3.example.org
+    forecasts_bucket: bucket/forecasts
+    targets_bucket: bucket/targets
+    sites: {metadata_url: sites.csv}
+    target_groups:
+      Insitu:
+        targets_script: challenge/targets/insitu.R
+        group_vars:
+          Temp_C_mean: {duration: P1D, max_horizon: 30, theme: physical}
+          Chla_ugL_mean: {duration: P1D, max_horizon: 30, theme: biological}
+      Meteorology:
+        targets_script: challenge/targets/met.R
+        group_vars:
+          AirTemp_C_mean: {duration: P1D, max_horizon: 30, theme: physical}
+  settings: {project_id: testcast, group: meteorology}
+  expect:
+    targets_url: https://s3.example.org/bucket/targets/project_id=testcast/duration=P1D/meteorology-targets.parquet
+    sites_url: "{dir}/sites.csv"
+    results_url: https://s3.example.org/bucket/forecasts/submission_results
+
+- name: with several groups, `variable` finds the group that has it
+  config: |
+    project_id: testcast
+    endpoint: s3.example.org
+    forecasts_bucket: bucket/forecasts
+    targets_bucket: bucket/targets
+    sites: {metadata_url: sites.csv}
+    target_groups:
+      Insitu:
+        targets_script: challenge/targets/insitu.R
+        group_vars:
+          Temp_C_mean: {duration: P1D, max_horizon: 30, theme: physical}
+          Chla_ugL_mean: {duration: P1D, max_horizon: 30, theme: biological}
+      Meteorology:
+        targets_script: challenge/targets/met.R
+        group_vars:
+          AirTemp_C_mean: {duration: P1D, max_horizon: 30, theme: physical}
+  settings: {project_id: testcast, variable: chla_ugl_mean}
+  expect:
+    targets_url: https://s3.example.org/bucket/targets/project_id=testcast/duration=P1D/insitu-targets.parquet
+    sites_url: "{dir}/sites.csv"
+    results_url: https://s3.example.org/bucket/forecasts/submission_results

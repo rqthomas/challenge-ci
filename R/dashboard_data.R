@@ -76,6 +76,8 @@ leaderboard_rows <- function(scores, baselines, now, windows, max_horizon,
   since <- now - lubridate::days(max(windows))
   variables <- unique(baselines$variable)
   with_baseline <- dplyr::filter(baselines, !is.na(.data$baseline_model))
+  # The baseline's forecast at the same position (depth, grid cell) as the model's.
+  positions <- present_positions(scores)
   rows <- scores |>
     dplyr::filter(.data$reference_datetime >= !!since, !is.na(.data$crps),
                   .data$variable %in% !!variables) |>
@@ -83,8 +85,8 @@ leaderboard_rows <- function(scores, baselines, now, windows, max_horizon,
                                       as.POSIXct(datetime)),
                   date = as.Date(as.POSIXct(reference_datetime))) |>
     dplyr::filter(.data$horizon > 0, .data$horizon <= !!max_horizon) |>
-    dplyr::select("variable", "model_id", "site_id", "reference_datetime", "datetime",
-                  "horizon", "date", "crps")
+    dplyr::select("variable", "model_id", "site_id", dplyr::all_of(positions),
+                  "reference_datetime", "datetime", "horizon", "date", "crps")
   if (nrow(with_baseline) == 0) {
     return(rows |> dplyr::mutate(crps_base = NA_real_, matched = FALSE) |> dplyr::compute())
   }
@@ -95,10 +97,11 @@ leaderboard_rows <- function(scores, baselines, now, windows, max_horizon,
   base <- dplyr::tbl(conn, map_name) |>
     dplyr::inner_join(rows, by = "variable") |>
     dplyr::filter(.data$model_id == .data$baseline_model) |>
-    dplyr::select("variable", "site_id", "reference_datetime", "datetime",
-                  crps_base = "crps")
+    dplyr::select("variable", "site_id", dplyr::all_of(positions), "reference_datetime",
+                  "datetime", crps_base = "crps")
   rows |>
-    dplyr::left_join(base, by = c("variable", "site_id", "reference_datetime", "datetime")) |>
+    dplyr::left_join(base, by = c("variable", "site_id", positions, "reference_datetime",
+                                  "datetime"), na_matches = "na") |>
     dplyr::mutate(matched = !is.na(.data$crps_base)) |>
     dplyr::compute()
 }
@@ -227,7 +230,8 @@ format_utc <- function(x) format(as.POSIXct(x, tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ"
 # targets page plots, and (the recent part) what the forecast charts show.
 focal_observations <- function(cfg) {
   read_targets_data(targets_files(cfg),
-                    c("site_id", "datetime", "variable", "duration", "observation")) |>
+                    c("site_id", "datetime", "variable", "duration",
+                      names(builtin_position_rules()), "observation")) |>
     dplyr::filter(!is.na(.data$observation)) |>
     dplyr::semi_join(focal_site_table(cfg), by = c("variable", "site_id"))
 }
@@ -248,10 +252,19 @@ format_times <- function(x) {
 targets_json <- function(variable_row, observations, now, max_points = 4000) {
   obs <- dplyr::filter(observations, .data$variable == variable_row$variable)
   if ("duration" %in% names(obs)) obs <- dplyr::filter(obs, .data$duration == variable_row$duration)
+  series <- function(rows) {
+    rows <- dplyr::arrange(rows, .data$datetime)
+    rows <- rows[thin_index(nrow(rows), max_points), ]
+    list(t = jarr(format_times(rows$datetime)), v = jarr(rows$observation, 5))
+  }
+  positions <- present_positions(obs)
   sites <- purrr::map(split(obs, obs$site_id), function(site) {
-    site <- dplyr::arrange(site, .data$datetime)
-    site <- site[thin_index(nrow(site), max_points), ]
-    list(t = jarr(format_times(site$datetime)), v = jarr(site$observation, 5))
+    if (length(positions) == 0) return(series(site))
+    # Each position (depth, grid cell) is its own series; the first is also the site's.
+    entries <- purrr::map(position_rows(list(site), positions), function(pos) {
+      c(position_entry(pos), series(rows_at(site, pos)))
+    })
+    c(entries[[1]][c("t", "v")], list(positions = entries))
   })
   list(schema = dashboard_data_schema, variable = variable_row$id,
        sites = if (length(sites) > 0) sites else structure(list(), names = character()),
@@ -280,25 +293,48 @@ forecast_set <- function(df, id) {
   list(id = id, reference = format_utc(reference), models = models)
 }
 
-# The forecast file of one variable and site (see docs/dashboard-data.md).
+# The forecast file of one variable and site (see docs/dashboard-data.md). With
+# position columns (depths, grid cells), the file also lists `positions`, each
+# with its own observations and forecasts; the top-level ones are the first's.
 forecast_json <- function(variable_row, site_id, latest, scored, observations, now,
                           earlier = NULL, earlier_days = NA) {
   variable <- variable_row$variable
-  rows <- function(df) dplyr::filter(df, .data$variable == !!variable, .data$site_id == !!site_id)
+  rows <- function(df) {
+    if (is.null(df)) return(NULL)
+    dplyr::filter(df, .data$variable == !!variable, .data$site_id == !!site_id)
+  }
+  tables <- list(latest = rows(latest), scored = rows(scored), observations = rows(observations),
+                 earlier = rows(earlier))
+  positions <- unique(unlist(lapply(purrr::compact(tables), present_positions)))
+  head <- list(schema = dashboard_data_schema, variable = variable_row$id, site_id = site_id)
+  if (length(positions) == 0) {
+    payload <- forecast_payload(variable_row, tables, now, earlier_days)
+    return(c(head, payload, list(updated = format_utc(now))))
+  }
+  entries <- purrr::map(position_rows(purrr::compact(tables), positions), function(pos) {
+    at <- purrr::map(tables, function(df) if (is.null(df)) NULL else rows_at(df, pos))
+    c(position_entry(pos), forecast_payload(variable_row, at, now, earlier_days))
+  })
+  c(head, entries[[1]][c("obs", "sets")], list(positions = entries, updated = format_utc(now)))
+}
+
+# The observations and the forecast sets of one variable and site (and position):
+# `tables` holds its rows of `latest`, `scored`, `observations` and `earlier`.
+forecast_payload <- function(variable_row, tables, now, earlier_days = NA) {
   # The observations reach back over the earlier forecast and its whole horizon.
   reach <- if (is.na(earlier_days)) 0 else earlier_days + (variable_row$max_horizon %||% 0) + 30
   recent <- as.Date(now) - max(120, reach)
-  obs <- rows(observations) |>
+  obs <- tables$observations |>
     dplyr::filter(as.Date(.data$datetime) >= recent) |>
     dplyr::arrange(.data$datetime)
   if ("duration" %in% names(obs)) obs <- dplyr::filter(obs, .data$duration == variable_row$duration)
-  sets <- purrr::compact(list(forecast_set(rows(latest), "latest"),
-                              forecast_set(rows(scored), "scored")))
+  sets <- purrr::compact(list(forecast_set(tables$latest, "latest"),
+                              forecast_set(tables$scored, "scored")))
   # The forecast from `earlier_days` ago, when there is one that is not already offered (for a
   # daily variable the scored forecast is usually that very forecast, which the earlier one,
   # with all of its models, replaces).
-  if (!is.null(earlier)) {
-    made <- forecast_set(rows(earlier), "earlier")
+  if (!is.null(tables$earlier)) {
+    made <- forecast_set(tables$earlier, "earlier")
     latest_reference <- purrr::map_chr(purrr::keep(sets, \(s) s$id == "latest"), "reference")
     if (!is.null(made) && !made$reference %in% latest_reference) {
       made$days <- earlier_days
@@ -307,9 +343,72 @@ forecast_json <- function(variable_row, site_id, latest, scored, observations, n
     }
   }
   sets <- sets[order(match(purrr::map_chr(sets, "id"), c("latest", "earlier", "scored")))]
-  list(schema = dashboard_data_schema, variable = variable_row$id, site_id = site_id,
-       obs = list(t = jarr(format_utc(obs$datetime)), v = jarr(obs$observation, 5)),
-       sets = sets, updated = format_utc(now))
+  list(obs = list(t = jarr(format_utc(obs$datetime)), v = jarr(obs$observation, 5)),
+       sets = sets)
+}
+
+# Positions --------------------------------------------------------------------
+
+# The distinct positions in some tables, as one-row tibbles, in order (each
+# column ascending, rows with no position last).
+position_rows <- function(tables, positions) {
+  types <- builtin_position_rules()
+  found <- purrr::map(tables, function(df) {
+    for (column in setdiff(positions, names(df))) df[[column]] <- NA
+    # An empty or all-missing column can arrive as logical: give each its type.
+    for (column in positions) {
+      df[[column]] <- if (types[[column]]$type == "character") {
+        as.character(df[[column]])
+      } else {
+        as.numeric(df[[column]])
+      }
+    }
+    dplyr::distinct(df[positions])
+  }) |>
+    purrr::list_rbind() |>
+    dplyr::distinct() |>
+    dplyr::arrange(dplyr::across(dplyr::everything()))
+  purrr::map(seq_len(nrow(found)), \(i) found[i, ])
+}
+
+# The rows of `df` at one position; a missing value matches a missing value.
+rows_at <- function(df, pos) {
+  keep <- rep(TRUE, nrow(df))
+  for (column in names(pos)) {
+    value <- pos[[column]]
+    have <- if (column %in% names(df)) df[[column]] else rep(NA, nrow(df))
+    keep <- keep & (if (is.na(value)) is.na(have) else (!is.na(have) & have == value))
+  }
+  df[keep, ]
+}
+
+# A position as the data contract has it: `key` (stable, for links and saved
+# choices), `label` (for people) and `position` (the values, by column name;
+# empty for rows with no position).
+position_entry <- function(pos) {
+  given <- purrr::keep(as.list(pos), \(v) !is.na(v))
+  key <- if (length(given) == 0) "none" else
+    paste(names(given), unlist(lapply(given, as.character)), sep = "=", collapse = ";")
+  list(key = key, label = position_label(given),
+       position = if (length(given) == 0) structure(list(), names = character()) else given)
+}
+
+# A short description of a position, from its values by column name.
+position_label <- function(given) {
+  if (length(given) == 0) return("No position")
+  parts <- character()
+  if (!is.null(given$z)) {
+    ref <- given$z_ref %||% ""
+    parts <- c(parts, switch(ref,
+      depth_m = paste(format(given$z), "m deep"),
+      height_m = paste(format(given$z), "m above the bottom"),
+      paste0("z ", format(given$z), if (nzchar(ref)) paste0(" (", ref, ")"))
+    ))
+  }
+  if (!is.null(given$lat)) parts <- c(parts, paste0(format(given$lat), ", ", format(given$lon)))
+  if (!is.null(given$x)) parts <- c(parts, paste0("x ", format(given$x), ", y ", format(given$y)))
+  if (!is.null(given$i)) parts <- c(parts, paste0("cell (", given$i, ", ", given$j, ")"))
+  paste(parts, collapse = "; ")
 }
 
 # The registration answers worth showing on a model's page.
@@ -420,14 +519,36 @@ dataset_columns <- list(
   )
 )
 
+# dataset_columns with the challenge's position columns: after `duration` in the
+# targets, after `site_id` in the forecasts, summaries and scores.
+dataset_columns_for <- function(cfg) {
+  rules <- position_rules(cfg)
+  if (length(rules) == 0) return(dataset_columns)
+  rows <- purrr::imap(rules, function(rule, column) {
+    c(column, if (rule$type == "character") "text" else "number", rule$description)
+  })
+  insert_after <- function(list_of, after) {
+    at <- which(vapply(list_of, `[`, character(1), 1) == after)
+    if (length(at) == 0) return(list_of)
+    append(list_of, unname(rows), after = at)
+  }
+  out <- dataset_columns
+  out$targets <- insert_after(out$targets, "duration")
+  for (name in c("forecasts", "summaries", "scores")) {
+    out[[name]] <- insert_after(out[[name]], "site_id")
+  }
+  out
+}
+
 # The datasets the Data page describes, with where each can be read.
 dashboard_datasets <- function(cfg, variables, publish_results = TRUE) {
   project <- paste0("project_id=", cfg$project_id)
   url <- function(key, ...) {
     tryCatch(bucket_uri(cfg, key, ..., scheme = "https"), error = function(e) NA_character_)
   }
+  described <- dataset_columns_for(cfg)
   columns <- function(name) {
-    purrr::map(dataset_columns[[name]], \(c) list(name = c[1], type = c[2], text = c[3]))
+    purrr::map(described[[name]], \(c) list(name = c[1], type = c[2], text = c[3]))
   }
   dataset <- function(id, name, about, format, urls, public = FALSE) {
     list(id = id, name = name, about = about, format = format, urls = as.list(urls),
@@ -454,6 +575,17 @@ dashboard_datasets <- function(cfg, variables, publish_results = TRUE) {
                   "observation is available. The leaderboards are built from them."),
             "Parquet, partitioned", url("scores_bucket", "bundled-parquet", project))
   )
+  # Observations published but not forecast (the config's `supporting_data`).
+  for (entry in cfg[["supporting_data"]]) {
+    about <- paste0(entry$description %||% "Observations published for participants.",
+                    " Not forecast or scored. Parquet, with a CSV copy beside it.")
+    supporting <- dataset(paste0("supporting-", entry$name),
+                          paste0("Supporting data: ", entry$name), about,
+                          paste0("Parquet file (", entry$duration, ")"),
+                          supporting_data_url(cfg, entry$name, entry$duration, "parquet"))
+    supporting$columns <- columns("targets")
+    datasets <- c(datasets, list(supporting))
+  }
   if (publish_results) {
     results <- dataset("results", "Submission results",
                        paste("What the challenge did with each file it read: processed, or",
@@ -478,6 +610,12 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
   sites <- dashboard_sites(cfg)
   group_names <- names(cfg$target_groups)
   vars <- dplyr::left_join(variables, baselines, by = c("variable", "duration"))
+  # Themes organise the variables on the pages; a challenge may have none.
+  themes <- variable_themes(cfg)
+  theme_of <- target_variables(cfg)[c("variable", "duration", "theme")]
+  vars <- dplyr::left_join(dplyr::select(vars, -dplyr::any_of("theme")), theme_of,
+                           by = c("variable", "duration"))
+  vars$theme_title <- themes$title[match(vars$theme, themes$theme)]
   list(
     schema = dashboard_data_schema,
     updated = format_utc(now),
@@ -507,6 +645,8 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
       v <- vars[i, ]
       purrr::compact(list(
         id = v$id, variable = v$variable, duration = v$duration, group = v$group,
+        theme = if (is.na(v$theme)) NULL else v$theme,
+        theme_title = if (is.na(v$theme_title)) NULL else v$theme_title,
         long_name = v$long_name, description = v$description, label = v$label,
         max_horizon = v$max_horizon,
         baseline = if (is.na(v$baseline_model)) NULL else v$baseline_model,
@@ -518,6 +658,11 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
       member <- group_names[vapply(group_names, function(g) isTRUE(s[[g]]), logical(1))]
       list(site_id = s$site_id, site_name = s$site_name, latitude = s$latitude,
            longitude = s$longitude, groups = as.list(member))
+    }),
+    themes = purrr::map(seq_len(nrow(themes)), function(i) {
+      purrr::compact(list(name = themes$theme[i], title = themes$title[i],
+                          thumbnail = if (is.na(themes$thumbnail_link[i])) NULL else
+                            themes$thumbnail_link[i]))
     }),
     groups = purrr::imap(cfg$target_groups, function(g, name) {
       focal <- as.character(unlist(g$focal_sites))
