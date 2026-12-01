@@ -32,7 +32,8 @@ published_columns <- c("model_id", "file", "source", "sha", "first_seen",
 #' * `model_id`, `file`: the model and the file's path in its source.
 #' * `source`: `bucket`, or the repository the file came from, as
 #'   `<host>/<owner>/<name>` (for example `github.com/alice/forecasts`).
-#' * `sha`: the file's git blob SHA (repository) or MD5 (bucket).
+#' * `sha`: the file's git blob SHA (repository), or its ETag (bucket; the MD5 of a
+#'   file uploaded in one part), or its MD5 when the store gives no ETag.
 #' * `first_seen`: when the CI first saw this outcome (UTC). For a processed
 #'   file this is its publication time.
 #' * `status`: `processed`, `invalid`, `skipped`, `unreadable` or `failed`; for
@@ -61,6 +62,11 @@ published_columns <- c("model_id", "file", "source", "sha", "first_seen",
 write_submission_results <- function(cfg, results) {
   results <- results[!is.na(results$results_name) & nzchar(results$results_name), ]
   if (nrow(results) == 0) return(invisible(character()))
+  # Rows that say nothing about a file's rows (a repository's registration) may lack
+  # the row counts; they are published empty.
+  for (col in setdiff(published_columns, c(names(results), "first_seen"))) {
+    results[[col]] <- NA_character_
+  }
   results$first_seen <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   max_rows <- config_get(cfg, "submissions", "results_max_rows", default = 200)
 

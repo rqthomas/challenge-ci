@@ -283,7 +283,10 @@ registration_row <- function(repo, status, reason, sha = NA_character_,
     },
     status = status,
     reason = reason,
-    warnings = ""
+    warnings = "",
+    # Not a forecast file: no rows were read (the columns of results_row()).
+    rows_kept = NA_integer_,
+    rows_dropped = NA_integer_
   )
 }
 
