@@ -255,3 +255,15 @@ test_that("baselines in group_vars are checked", {
   cfg$target_groups$Lakes$group_vars$chla$baselines <- list("climatology")
   expect_match(problems(cfg), "map each model_id")
 })
+
+test_that("a baseline in the list form runs daily by the method named like it, by default", {
+  cfg <- test_config()
+  cfg$target_groups$Lakes$baselines <- list(list(model_id = "climatology"),
+                                            list(model_id = "rw", method = "persistence_rw",
+                                                 schedule = "weekly"))
+  group <- resolve_target_groups(cfg)$target_groups$Lakes
+  expect_equal(group$baselines[[1]]$schedule, "daily")
+  expect_equal(group$baselines[[1]]$method, "climatology")
+  expect_equal(group$baselines[[2]]$schedule, "weekly")
+  expect_false(any(grepl("schedule", config_problems(cfg)$message)))
+})

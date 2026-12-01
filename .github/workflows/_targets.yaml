@@ -55,6 +55,15 @@ jobs:
         with:
           refresh-ca: 'true'
 
+      # The challenge's own secrets its scripts need (ci$targets_secrets, e.g. a data
+      # portal's key), by name; their values never reach the logs.
+      - name: Pass the challenge's secrets
+        if: ${{ needs.config.outputs.targets_secrets != '[]' }}
+        env:
+          SECRET_NAMES: ${{ needs.config.outputs.targets_secrets }}
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+        run: Rscript -e 'challengeci::export_secrets()'
+
       - name: Generate targets
         run: Rscript ${{ matrix.script }}
 

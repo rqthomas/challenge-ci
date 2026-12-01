@@ -122,3 +122,20 @@ test_that("the config job finds baselines listed by variable in group_vars", {
   expect_match(script, ".value.group_vars", fixed = TRUE)
   expect_match(script, '(.value.schedule // \\"daily\\")', fixed = TRUE)
 })
+
+test_that("the targets workflow passes the secrets named in the config, and no fixed data key", {
+  dir <- workflows_dir(".github", "workflows")
+  config <- read_workflow(file.path(dir, "_config.yaml"))
+  expect_true("targets_secrets" %in% names(triggers(config)$workflow_call$outputs))
+  script <- paste(unlist(lapply(config$jobs$read$steps, function(s) s$run)), collapse = "\n")
+  expect_match(script, ".ci.targets_secrets // []", fixed = TRUE)
+  expect_match(script, '(.schedule // \\"daily\\") == ', fixed = TRUE)
+  job <- read_workflow(file.path(dir, "_targets.yaml"))$jobs$targets
+  step <- purrr::detect(job$steps, function(s) identical(s$name, "Pass the challenge's secrets"))
+  expect_match(step$run, "challengeci::export_secrets()", fixed = TRUE)
+  expect_equal(step$env$ALL_SECRETS, "${{ toJSON(secrets) }}")
+  expect_null(job$env$EDI_ACCESS_KEY)
+  # It runs before the scripts.
+  names <- vapply(job$steps, function(s) s$name %||% "", "")
+  expect_lt(which(names == "Pass the challenge's secrets"), which(names == "Generate targets"))
+})

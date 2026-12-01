@@ -262,6 +262,7 @@ reusable workflows map secrets onto them.
 | `EFI_NRP_KEY`, `EFI_NRP_SECRET` | same | scoring, targets | the scratch store (`scratch`), unless `credentials.scratch` points at the main key |
 | `AWS_ACCESS_KEY_SUBMISSIONS`, `AWS_SECRET_ACCESS_KEY_SUBMISSIONS` | same | submissions, baselines | the submissions bucket (only when it is used): listing and moving files, uploading baseline forecasts |
 | `NEON_TOKEN` | same | targets | NEON API downloads (NEON-based challenges) |
+| any name in `ci$targets_secrets` | same | targets | a data source's key the targets scripts need, e.g. VERA's `EDI_ACCESS_KEY` |
 | `CATALOG_TOKEN` | same | catalog | pushing to a catalog repository of its own (not needed when the catalog is a branch of the challenge repository, `catalog_config$catalog_branch`: the built-in token is used) |
 | `WORKFLOW_TOKEN` | — | update-engine | opening the pull request that changes the workflow files (see Upgrading the engine) |
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | — | challenge-image | pushing the challenge image to Docker Hub (not needed for `ghcr.io`) |
