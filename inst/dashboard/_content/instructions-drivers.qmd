@@ -9,5 +9,13 @@ if (!is.null(cfg$noaa_forecasts)) {
       "Ensemble Forecasting System (GEFS) weather forecasts for each site; they extend ",
       "35 days ahead. The [catalog](", links$noaa, ") describes them and gives the code ",
       "to access them.", sep = "")
+} else {
+  # A challenge with no GEFS download of its own: the tools read NOAA GEFS weather from
+  # dynamical.org at any site, history and forecasts.
+  cat("If you want to use weather, the [challenge tools](https://github.com/eco4cast/challenge-ci/",
+      "tree/main/tools/python) read NOAA GEFS weather at your sites from ",
+      "[dynamical.org](https://dynamical.org): the weather the sites had and each ensemble ",
+      "member's forecast (`challenge weather` in Python, `weather_history()` and ",
+      "`weather_forecast()` in R).", sep = "")
 }
 ```

@@ -35,7 +35,7 @@ NEED = ["model_id", "reference_datetime", "datetime", "duration", "site_id", "va
         "family", "parameter", "prediction"]
 
 # The engine's default for submissions$max_rows (rows per file).
-DEFAULT_MAX_ROWS = 10_000_000
+DEFAULT_MAX_ROWS = 5_000_000
 
 # The file types a challenge reads as forecasts (the engine's is_submission_file()).
 FORECAST_FILE = re.compile(r"\.(csv|csv\.gz|parquet)$")

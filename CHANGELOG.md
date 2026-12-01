@@ -23,6 +23,9 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Ensemble summaries are computed in DuckDB**, with the same statistics as score4cast's
+  (a test checks them to 1e-9): intake of a 5 million row ensemble forecast takes 19 s instead of
+  200 s. Parametric families are summarised by score4cast as before.
 - **Idle repositories are not cloned.** Before cloning a registered repository, the stages ask
   for its commit with `git ls-remote`; one whose files at that commit were all handled is read
   from a kept copy of its `challenge-model.yaml` instead (also by the catalog and dashboard). A
@@ -89,8 +92,8 @@ optional and the defaults keep today's behaviour.
   - the dashboard's forecast and targets files list `positions` (see `docs/dashboard-data.md`)
     and the Forecasts and Targets pages have a position selector; the Data and Instructions
     pages and the catalog describe the columns.
-  A challenge without `key_columns` is unchanged. Also new: `submissions$max_rows` (default 10
-  million, provisional) refuses larger files. Config files now keep a bare `y` or `n` as text
+  A challenge without `key_columns` is unchanged. Also new: `submissions$max_rows` (default 5
+  million, from measurements: about 6.6 GB at intake) refuses larger files. Config files now keep a bare `y` or `n` as text
   (R's YAML reader turned them into booleans, unlike Python's).
 - **Bucket file names are free too.** A file in the submissions bucket no longer has to be
   named `<theme>-<YYYY-MM-DD>-<model_id>`: like a repository file, it is identified by its

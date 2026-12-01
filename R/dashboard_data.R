@@ -352,8 +352,17 @@ forecast_payload <- function(variable_row, tables, now, earlier_days = NA) {
 # The distinct positions in some tables, as one-row tibbles, in order (each
 # column ascending, rows with no position last).
 position_rows <- function(tables, positions) {
+  types <- builtin_position_rules()
   found <- purrr::map(tables, function(df) {
     for (column in setdiff(positions, names(df))) df[[column]] <- NA
+    # An empty or all-missing column can arrive as logical: give each its type.
+    for (column in positions) {
+      df[[column]] <- if (types[[column]]$type == "character") {
+        as.character(df[[column]])
+      } else {
+        as.numeric(df[[column]])
+      }
+    }
     dplyr::distinct(df[positions])
   }) |>
     purrr::list_rbind() |>

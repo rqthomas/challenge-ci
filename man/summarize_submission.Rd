@@ -13,7 +13,7 @@ summarize_submission(fc)
 A tibble of summaries with a \code{reference_date} column.
 }
 \description{
-Mean, median, standard deviation and 80\% and 95\% intervals for each forecast
+Mean, median, standard deviation and 90\% and 95\% intervals for each forecast
 row, as stored in the summaries bucket. Duplicate rows for the same ensemble
 member are averaged first. Position columns (\code{z}, \code{lat}, ...) are kept: each
 position has its own summary.

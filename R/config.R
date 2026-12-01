@@ -111,8 +111,9 @@ config_defaults <- function() {
       use_bucket = TRUE,
       baselines_destination = "submissions_bucket",
       results_max_rows = 200,
-      # Provisional: set from the size measurements (VERA port plan, Phase 1 step 8).
-      max_rows = 1e7,
+      # From the size measurements (dev/size_measurements.R): 5 million rows take about
+      # 6.6 GB at intake, within a 16 GB GitHub runner; 10 million take 10.7 GB.
+      max_rows = 5e6,
       bucket = list(delete_processed = TRUE, anonymous_access = TRUE, public = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
                    issue_registration = FALSE, pub_datetime = "processed",
