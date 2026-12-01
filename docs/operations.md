@@ -654,6 +654,17 @@ files in a registered folder are read, up to `submissions$repos$max_file_mb`, an
 repository's other files are ignored. A Git LFS pointer is reported as invalid.
 The record is written every few files (and at the end), not after each file.
 
+**Idle repositories cost almost nothing.** A contributor who stops submitting does nothing:
+there is no form. Before cloning a repository, the stage asks for its default branch's commit
+with `git ls-remote` (about 0.2 s). If every file at that commit has been handled already, it
+uses the copy of `challenge-model.yaml` it kept and does not clone; so do the catalog and
+dashboard stages. A repository that has become private or been deleted keeps its model page
+from that copy; the warning is given once, and after 14 days it is listed in the submissions
+log, so it can be removed from the registry (or left: it costs nothing). The record is
+`<processed_submissions>_repos.csv` (repository, commit read, its `challenge-model.yaml`, when
+it became unreadable); a commit counts as read only when no file at it is left for a later run
+or failed. If the record is lost, every repository is cloned once and it is rebuilt.
+
 **What submitters see.** `<forecasts_bucket>/submission_results/<model_id>.csv`
 lists what happened to each file (`processed`, `invalid` with the reason,
 `skipped`, ...), the rows kept and dropped, and the repository it came from

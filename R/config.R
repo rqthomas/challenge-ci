@@ -113,7 +113,7 @@ config_defaults <- function() {
       results_max_rows = 200,
       # Provisional: set from the size measurements (VERA port plan, Phase 1 step 8).
       max_rows = 1e7,
-      bucket = list(delete_processed = TRUE),
+      bucket = list(delete_processed = TRUE, anonymous_access = TRUE, public = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
                    issue_registration = FALSE, pub_datetime = "processed",
                    allowed_hosts = c("github.com", "gitlab.com", "bitbucket.org",
@@ -498,6 +498,12 @@ config_problems <- function(cfg) {
   if (!is.null(max_rows) && !(is.numeric(max_rows) && length(max_rows) == 1 && !is.na(max_rows) &&
                                 max_rows >= 1)) {
     add("error", "submissions$max_rows", "must be a number of rows, 1 or more")
+  }
+  for (flag in c("anonymous_access", "public")) {
+    value <- cfg$submissions$bucket[[flag]]
+    if (!is.null(value) && !rlang::is_bool(value)) {
+      add("error", paste0("submissions$bucket$", flag), "must be true or false")
+    }
   }
   if (!is.null(cfg$submissions$bucket$delete_processed) &&
         !rlang::is_bool(cfg$submissions$bucket$delete_processed)) {

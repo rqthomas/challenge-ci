@@ -6,7 +6,8 @@
 ```{r}
 #| include: false
 use_github <- !is.null(cfg$submissions$repos$registry)
-use_bucket <- !isFALSE(cfg$submissions$use_bucket)
+# A bucket that is not public (organizers' uploads only) is not offered to participants.
+use_bucket <- !isFALSE(cfg$submissions$use_bucket) && !isFALSE(cfg$submissions$bucket$public)
 example_theme <- themes[1]
 fence <- strrep("`", 3)
 register_step <- if (isTRUE(cfg$submissions$repos$issue_registration)) {
@@ -15,7 +16,7 @@ register_step <- if (isTRUE(cfg$submissions$repos$issue_registration)) {
          "and saying where your forecasts go. A bot checks it and replies on the issue.")
 } else {
   paste0("Ask us to add your repository to the list we read: email ", settings$contact_email,
-         " with its address and whether your forecasts go to the repository or the submissions bucket.")
+         " with its address", if (use_bucket) " and whether your forecasts go to the repository or the submissions bucket", ".")
 }
 example_link <- if (!is.null(settings$example_submission_repo)) {
   paste0("\nSee a complete, working example at [", settings$example_submission_repo,

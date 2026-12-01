@@ -3,6 +3,8 @@
 # workflow (inst/workflows/register.yaml). The label must stay `register-repo`:
 # the workflow only runs on issues that have it. The answers must stay under
 # headings called "Repository" and "Forecast files" (the form fields' labels).
+# A challenge whose bucket is not for participants (submissions$bucket$public: false) can
+# delete the "In the submissions bucket" option below; the bot refuses it either way.
 name: Register a model repository
 description: Register the public repository that describes your model, and say where your forecasts go.
 title: "Register model repository"

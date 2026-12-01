@@ -23,6 +23,20 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Idle repositories are not cloned.** Before cloning a registered repository, the stages ask
+  for its commit with `git ls-remote`; one whose files at that commit were all handled is read
+  from a kept copy of its `challenge-model.yaml` instead (also by the catalog and dashboard). A
+  repository that becomes private or is deleted keeps its model page from the copy, is warned
+  about once, and is listed in the log after 14 days. No action is needed from a contributor who
+  stops submitting. New record `<processed_submissions>_repos.csv` (`read_repo_state()`,
+  `write_repo_state()`), rebuilt by cloning everything once if lost.
+- **A bucket route for the organizers only.** `submissions$bucket$anonymous_access: false`
+  reads and deletes bucket files with the submissions key (the default `true` keeps the
+  anonymous reads and deletes that NRP's list-only key needs). `submissions$bucket$public: false`
+  keeps the bucket off participants' pages (the Participate and Instructions pages describe
+  repositories only) and makes the registration bot refuse `location: bucket`, so only registry
+  rows a maintainer commits use it, for example the organizers' own models uploaded with
+  `challenge submit`. The submissions key's environment variables may be the main store's.
 - **The tools check positions and can upload to a bucket.** `challenge check-forecast` (and R's
   `check_forecast()`) applies each challenge's position rules, `rejected_columns` and
   `submissions$max_rows`, from a copy of the engine's rules file that a test keeps identical, and

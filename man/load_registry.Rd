@@ -5,7 +5,7 @@
 \alias{close_registry}
 \title{Read every registered repository}
 \usage{
-load_registry(cfg, repos = read_forecast_repos(cfg))
+load_registry(cfg, repos = read_forecast_repos(cfg), state = NULL)
 
 close_registry(registry)
 }

@@ -323,7 +323,20 @@ fetch_registration <- function(cfg, repo, strict = FALSE) {
   }
   ok <- TRUE
   list(info = list(id = repo, default_branch = handle$branch, commit = handle$commit),
-       handle = handle, tree = tree, model_file = model_file, parsed = parsed)
+       handle = handle, tree = tree, model_file = model_file, parsed = parsed,
+       model_text = text)
+}
+
+# A repository's registration from the copy of its challenge-model.yaml kept in
+# the repository record (see R/repo_state.R): no clone, and no files to read.
+registration_from_copy <- function(cfg, row) {
+  parsed <- parse_challenge_model(row$model_text, cfg)
+  errors <- parsed$problems$message[parsed$problems$severity == "error"]
+  if (length(errors) > 0) {
+    return(list(invalid = list(reason = paste(errors, collapse = "; "), sha = row$model_sha)))
+  }
+  list(info = list(id = row$repo, commit = row$commit), handle = NULL, tree = NULL,
+       model_file = list(sha = row$model_sha), parsed = parsed, model_text = row$model_text)
 }
 
 # A model id belongs to the first repository in the registry that lists it, so
@@ -366,22 +379,63 @@ claim_conflict_rows <- function(repo, conflicts, sha) {
 #'   `repo`, `location`, `path` and the metadata answers) and `registrations`
 #'   (one row per repository outcome, in the format of the published results).
 #' @export
-load_registry <- function(cfg, repos = read_forecast_repos(cfg)) {
+load_registry <- function(cfg, repos = read_forecast_repos(cfg), state = NULL) {
   # The challenge's own baselines hold their ids: a repository cannot take one.
   baselines <- baseline_model_ids(cfg)
   claimed <- rlang::set_names(rep("the challenge's own baselines", length(baselines)), baselines)
   entries <- list()
   models <- list()
   registrations <- list()
+  pending <- list()
+  now <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   for (i in seq_len(nrow(repos))) {
     repo <- repos$repo[i]
     location <- repos$location[i]
     log_step("{repo}")
-    reg <- tryCatch(fetch_registration(cfg, repo), error = function(e) {
-      cli::cli_warn("Could not read {.val {repo}}: {conditionMessage(e)}")
-      list(invalid = list(reason = paste("could not read the repository:", conditionMessage(e)),
-                          sha = NA_character_))
-    })
+    reg <- NULL
+    from_copy <- FALSE
+    if (!is.null(state)) {
+      # An unchanged (or unreadable) repository is read from the record's copy.
+      row <- repo_state_row(state, repo)
+      stored <- !is.na(row$model_text) && nzchar(row$model_text)
+      # Without a copy the repository is cloned anyway, so its commit is not asked for.
+      head <- if (stored) tryCatch(git_head(repo_clone_url(cfg, repo)), error = function(e) NULL)
+      if (is.null(head) && stored) {
+        if (is.na(row$unreadable_since)) {
+          cli::cli_warn("Could not read {.val {repo}}; using the challenge-model.yaml last read.")
+          row$unreadable_since <- now
+        }
+        reg <- registration_from_copy(cfg, row)
+        from_copy <- TRUE
+      } else if (!is.null(head) && stored && identical(head, row$commit)) {
+        reg <- registration_from_copy(cfg, row)
+        from_copy <- TRUE
+        row$unreadable_since <- NA_character_
+      }
+      if (from_copy) state <- repo_state_put(state, row)
+    }
+    if (is.null(reg)) {
+      reg <- tryCatch(fetch_registration(cfg, repo), error = function(e) {
+        cli::cli_warn("Could not read {.val {repo}}: {conditionMessage(e)}")
+        list(invalid = list(reason = paste("could not read the repository:", conditionMessage(e)),
+                            sha = NA_character_))
+      })
+      if (!is.null(state) && !is.null(reg$model_text)) {
+        row <- repo_state_row(state, repo)
+        row$model_sha <- reg$model_file$sha
+        row$model_text <- reg$model_text
+        row$checked <- now
+        row$unreadable_since <- NA_character_
+        # The commit counts as read once every file at it has been handled (a
+        # repository whose files go to the bucket has none to handle here).
+        if (location == "repo") {
+          pending[[repo]] <- reg$info$commit
+        } else {
+          row$commit <- reg$info$commit
+        }
+        state <- repo_state_put(state, row)
+      }
+    }
     if (!is.null(reg$invalid)) {
       registrations[[length(registrations) + 1]] <-
         registration_row(repo, "registration_invalid", reg$invalid$reason, sha = reg$invalid$sha)
@@ -411,8 +465,8 @@ load_registry <- function(cfg, repos = read_forecast_repos(cfg)) {
     one$repo <- rep(repo, nrow(one))
     one$location <- rep(location, nrow(one))
     models[[length(models) + 1]] <- one
-    # Only a repository whose files are read keeps its clone.
-    if (location == "repo") {
+    # Only a repository whose files are read keeps its clone (a copy has none).
+    if (location == "repo" && !from_copy) {
       entries[[repo]] <- list(repo = repo, location = location, handle = reg$handle,
                               tree = reg$tree, models = claim$models)
     } else {
@@ -421,7 +475,8 @@ load_registry <- function(cfg, repos = read_forecast_repos(cfg)) {
   }
   list(entries = entries,
        models = dplyr::bind_rows(models),
-       registrations = dplyr::bind_rows(registrations))
+       registrations = dplyr::bind_rows(registrations),
+       state = state, pending = pending)
 }
 
 #' @rdname load_registry
@@ -447,9 +502,14 @@ close_registry <- function(registry) {
 #' @export
 list_repo_submissions <- function(cfg, blocked, registry) {
   settings <- config_get(cfg, "submissions", "repos")
+  incomplete <- character()
   files <- lapply(registry$entries, function(entry) {
-    plan <- plan_repo_files(entry$tree, entry$models, entry$repo, blocked = blocked,
-                            max_files = settings$max_files_per_repo)
+    plan <- plan_repo_files(entry$tree, entry$models, entry$repo, blocked = blocked)
+    # More new files than one run reads: the rest follow next run.
+    if (nrow(plan) > settings$max_files_per_repo) {
+      incomplete <<- c(incomplete, entry$repo)
+      plan <- plan[seq_len(settings$max_files_per_repo), ]
+    }
     plan$repo <- rep(entry$repo, nrow(plan))
     plan
   })
@@ -458,7 +518,7 @@ list_repo_submissions <- function(cfg, blocked, registry) {
     files <- tibble::tibble(key = character(), path = character(), sha = character(),
                             model_id = character(), allowed = list(), repo = character())
   }
-  list(files = files, registrations = registry$registrations)
+  list(files = files, registrations = registry$registrations, incomplete = incomplete)
 }
 
 #' Models described by the registered repositories
@@ -479,7 +539,8 @@ list_repo_submissions <- function(cfg, blocked, registry) {
 #' @export
 read_repo_models <- function(cfg, repos = read_forecast_repos(cfg)) {
   columns <- names(registration_columns(cfg))
-  registry <- load_registry(cfg, repos)
+  # The record of what was last read: unchanged repositories are not cloned (read only here).
+  registry <- load_registry(cfg, repos, state = read_repo_state(cfg, quiet = TRUE))
   on.exit(close_registry(registry))
   models <- registry$models
   if (nrow(models) == 0) models <- empty_models()

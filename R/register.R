@@ -130,6 +130,16 @@ check_registration <- function(cfg, repo, location = "repo") {
     list(status = status, message = message, row = row)
   }
   registry <- read_forecast_repos(cfg)
+  # A bucket that is not public (`submissions$bucket$public: false`) is for rows the
+  # organizers commit themselves: an issue cannot register a model for it.
+  if (location == "bucket" && isFALSE(cfg$submissions$bucket$public)) {
+    message <- paste0(
+      "This challenge reads forecasts from registered repositories only: choose \"In my ",
+      "repository\" under Forecast files, commit your forecasts there, and edit this issue ",
+      "to try again."
+    )
+    return(reply("invalid", message))
+  }
 
   reg <- tryCatch(fetch_registration(cfg, repo, strict = TRUE), error = function(e) {
     list(invalid = list(reason = paste("could not read the repository:", conditionMessage(e))))

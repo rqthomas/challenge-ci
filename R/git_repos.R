@@ -146,6 +146,19 @@ repo_profile_url <- function(repo) {
 #' @param timeout Seconds allowed.
 #' @return A handle: a list with `dir`, `branch` and `commit`.
 #' @noRd
+# The commit at the tip of a repository's default branch, without cloning it:
+# one `git ls-remote` round trip (about 0.2 s), so an unchanged repository need
+# not be cloned at all. An error when the repository cannot be read.
+git_head <- function(url, timeout = 30) {
+  out <- git_run(c("ls-remote", "--", url, "HEAD"), timeout = timeout)
+  head <- regmatches(out, regexec("^([0-9a-f]{40,64})\\tHEAD$", out))
+  head <- head[lengths(head) == 2]
+  if (git_status(out) != 0L || length(head) == 0) {
+    cli::cli_abort("the repository could not be read anonymously (private, missing or unreachable)")
+  }
+  head[[1]][2]
+}
+
 git_open <- function(url, timeout = 120) {
   dir <- tempfile("repo")
   out <- git_run(c("clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout",
