@@ -26,7 +26,6 @@ variable_themes <- function(cfg) {
   rows <- purrr::map(themes, function(theme) {
     mine <- vars[vars$theme %in% theme, ]
     groups <- unique(mine$group)
-    # A group's own theme, covering only that group's variables.
     # A group's own theme (given, or its lower-case name), covering only its variables.
     own_theme <- if (length(groups) == 1) {
       cfg$target_groups[[groups]]$theme %||% tolower(groups)

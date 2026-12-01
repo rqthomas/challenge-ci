@@ -178,7 +178,8 @@ write_units <- function(cfg, units) {
 
 #' Rebuild the record of forecast units from the stored summaries
 #'
-#' Scans the summaries bucket once and writes the units found to a local CSV.
+#' Scans the stored summaries once, bundled (`bundled-summaries/`) and not yet
+#' bundled (`summaries/`), and writes the units found to a local CSV.
 #' Upload it to the place named in the log (next to the processed-submissions
 #' record) to restore a lost record. Reads only; never writes to the stores.
 #'
@@ -187,13 +188,28 @@ write_units <- function(cfg, units) {
 #' @return `path`, invisibly.
 #' @export
 rebuild_unit_record <- function(cfg, path = "processed_submissions_units.csv") {
-  summaries <- bucket_uri(cfg, "summaries_bucket", "summaries")
   conn <- duckdbfs::cached_connection()
-  rows <- duckdbfs::open_dataset(file.path(summaries, "**"), format = "parquet",
-                                 hive_style = TRUE, conn = conn) |>
-    dplyr::filter(.data$project_id == !!cfg$project_id) |>
-    dplyr::distinct(.data$model_id, .data$reference_date, .data$variable, .data$duration) |>
-    dplyr::collect()
+  # Bundled summaries hold almost everything; `summaries/` holds what is not bundled yet.
+  units <- function(folder) {
+    data <- open_dataset_if_any(bucket_uri(cfg, "summaries_bucket", folder, "**"),
+                                format = "parquet", hive_style = TRUE, conn = conn)
+    if (is.null(data)) return(NULL)
+    data |>
+      dplyr::filter(.data$project_id == !!cfg$project_id) |>
+      dplyr::distinct(.data$model_id, .data$reference_datetime, .data$variable, .data$duration) |>
+      dplyr::collect() |>
+      # The date from the reference time (older bundles have no reference_date column),
+      # in R: DuckDB cannot cast a time-zoned timestamp to a date without an extension.
+      dplyr::transmute(.data$model_id,
+                       reference_date = as.Date(.data$reference_datetime, tz = "UTC"),
+                       .data$variable, .data$duration)
+  }
+  rows <- dplyr::bind_rows(units("bundled-summaries"), units("summaries")) |>
+    dplyr::distinct()
+  if (nrow(rows) == 0) {
+    rows <- tibble::tibble(model_id = character(), reference_date = as.Date(character()),
+                           variable = character(), duration = character())
+  }
   readr::write_csv(rows, path)
   cli::cli_inform(
     "Wrote {nrow(rows)} unit{?s} to {.path {path}}; upload it to {.path {units_remote(cfg)}}."

@@ -673,6 +673,33 @@ lists what happened to each file (`processed`, `invalid` with the reason,
 `challenge-model.yaml` is missing or invalid is reported in
 `repo_<host>_<owner>_<name>.csv` until it is fixed.
 
+## An organizers-only submissions bucket
+
+Organizers who run many models of their own (statistical baselines, weather driver
+models) can upload them to the submissions bucket instead of committing forecasts
+to a repository. To keep that route to the organizers:
+
+1. Set `submissions$bucket$public: false`. The Participate and Instructions pages
+   then describe only the repository route, and the registration bot refuses
+   `location: bucket`. Remove the bucket choice from the challenge's copy of the
+   issue form too.
+2. Create one repository for the organizers' models with a `challenge-model.yaml`
+   listing every model id, and have a maintainer commit its registry row with
+   `location: bucket`. Bucket files are accepted only for model ids claimed by such
+   a row.
+3. In that repository, add the submissions store's write key as repository secrets
+   (named as in the config's `credentials: submissions:`; by default
+   `AWS_ACCESS_KEY_SUBMISSIONS` and `AWS_SECRET_ACCESS_KEY_SUBMISSIONS`) and upload
+   each forecast with `challenge submit <file>` (or `submit_forecast()` in the R
+   tools). The file is checked first and uploaded under its own name; any name
+   ending in `.csv`, `.csv.gz` or `.parquet` works.
+4. Set `submissions$bucket$anonymous_access: false` when the key can read and delete
+   (anonymous deletes fail on OSN).
+
+The key can write to the whole bucket, so anyone with write access to that
+repository can submit as any of its models. Keep the repository's collaborators to
+the organizers, and rotate the key if one leaves.
+
 ## A private bucket
 
 By default the engine assumes the main store is public: its stages read the

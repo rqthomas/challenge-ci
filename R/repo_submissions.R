@@ -374,10 +374,16 @@ claim_conflict_rows <- function(repo, conflicts, sha) {
 #'
 #' @inheritParams config_get
 #' @param repos The registry. Defaults to [read_forecast_repos()].
+#' @param state The repository state record ([read_repo_state()]), or `NULL`.
+#'   With it, a repository whose commit (`git ls-remote`) is unchanged, or that
+#'   cannot be read, is not cloned: its `challenge-model.yaml` is taken from the
+#'   record. Without it, every repository is cloned.
 #' @return A list with `entries` (one per usable repository: `repo`,
 #'   `location`, `handle`, `tree`, `models`), `models` (every model with its
-#'   `repo`, `location`, `path` and the metadata answers) and `registrations`
-#'   (one row per repository outcome, in the format of the published results).
+#'   `repo`, `location`, `path` and the metadata answers), `registrations`
+#'   (one row per repository outcome, in the format of the published results),
+#'   `state` (the updated record) and `pending` (the commit of each repository
+#'   whose files are still to be handled).
 #' @export
 load_registry <- function(cfg, repos = read_forecast_repos(cfg), state = NULL) {
   # The challenge's own baselines hold their ids: a repository cannot take one.

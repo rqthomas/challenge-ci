@@ -15,7 +15,8 @@ rebuild_unit_record(cfg, path = "processed_submissions_units.csv")
 \code{path}, invisibly.
 }
 \description{
-Scans the summaries bucket once and writes the units found to a local CSV.
+Scans the stored summaries once, bundled (\verb{bundled-summaries/}) and not yet
+bundled (\verb{summaries/}), and writes the units found to a local CSV.
 Upload it to the place named in the log (next to the processed-submissions
 record) to restore a lost record. Reads only; never writes to the stores.
 }

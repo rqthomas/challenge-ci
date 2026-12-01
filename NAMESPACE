@@ -168,5 +168,6 @@ export(write_targets)
 export(write_targets_snapshot)
 importFrom(rlang,
   "%||%",
+  ":=",
   .data
 )
