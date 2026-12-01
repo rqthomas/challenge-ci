@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "challenge-tools"
-version = "0.0.1"
+version = "0.2.0rc2"
 description = "Tools for a repository that submits forecasts to a forecasting challenge built on challenge-ci: check a forecast file, check a model description, clean up processed forecasts, read the challenge's targets and NOAA GEFS weather."
 readme = "README.md"
 requires-python = ">=3.10"

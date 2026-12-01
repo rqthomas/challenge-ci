@@ -43,7 +43,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install the tools
-        run: pip install "challenge-tools[parquet] @ git+https://github.com/rqthomas/challenge-ci@main#subdirectory=tools/python"
+        run: pip install "challenge-tools[parquet] @ git+https://github.com/rqthomas/challenge-ci@v0.2.0-rc.2#subdirectory=tools/python"
 
       - name: Check the model description
         if: ${{ inputs.check_model }}
