@@ -4,6 +4,21 @@
 # neon4cast package reads it from GitHub main), so new settings are always
 # added as new keys. Existing keys keep their names and meanings.
 
+# Read a config-like YAML file. R's yaml package follows YAML 1.1, where a bare
+# `y` or `n` is a boolean, so `key_columns: [x, y]` would read as `[x, TRUE]`.
+# These stay text here, as they do in Python's PyYAML (which the tools use);
+# `yes`, `no`, `true` and `false` are still booleans.
+read_config_yaml <- function(path) {
+  keep_letter <- function(letters, value) {
+    force(value)
+    function(x) if (x %in% letters) x else value
+  }
+  yaml::read_yaml(path, handlers = list(
+    "bool#yes" = keep_letter(c("y", "Y"), TRUE),
+    "bool#no" = keep_letter(c("n", "N"), FALSE)
+  ))
+}
+
 #' Path to the challenge configuration file
 #'
 #' Uses the environment variable `CHALLENGE_CONFIG` when it is set and
@@ -40,7 +55,7 @@ read_config <- function(path = config_path(), validate = TRUE) {
       "i" = "Run from the repository root or set {.envvar CHALLENGE_CONFIG}."
     ))
   }
-  user <- yaml::read_yaml(path)
+  user <- read_config_yaml(path)
   # `submissions$github` is the old name of `submissions$repos`.
   if (!is.null(user$submissions$github)) {
     user$submissions$repos <- utils::modifyList(user$submissions$github,
@@ -96,6 +111,8 @@ config_defaults <- function() {
       use_bucket = TRUE,
       baselines_destination = "submissions_bucket",
       results_max_rows = 200,
+      # Provisional: set from the size measurements (VERA port plan, Phase 1 step 8).
+      max_rows = 1e7,
       bucket = list(delete_processed = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
                    issue_registration = FALSE, pub_datetime = "processed",
@@ -318,9 +335,16 @@ target_variables <- function(cfg) {
 #' * a duration is not an ISO 8601 duration such as `P1D`, `P1W` or `PT30M`;
 #' * a `max_horizon` is not a positive number;
 #' * the same variable and duration appear twice, so its horizon is ambiguous;
-#' * `catalog_config$catalog_branch` is not a branch name.
+#' * `catalog_config$catalog_branch` is not a branch name;
+#' * a position setting is wrong: an unknown or unpaired column in
+#'   `key_columns`, more than one horizontal system, a `key_column_rules` entry
+#'   that is not allowed, x/y without a `crs`, a group `grid` that is incomplete
+#'   or whose cell centres are not distinct at the column's `digits`, or a
+#'   `rejected_columns` entry that is not a message or names a column the format
+#'   needs (see [position_rules()]).
 #'
 #' Warnings (probably a mistake, but the CI still runs):
+#' * i/j are used but no group describes its `grid`;
 #' * a variable has no `group_vars` entry, or the `group_vars` entry gives a
 #'   different `duration` or `max_horizon` from the group's arrays;
 #' * a `group_vars` entry names a variable that is not in the group;
@@ -433,6 +457,11 @@ config_problems <- function(cfg) {
                        error = function(e) NA))) {
     add("error", "submissions$bucket$strict_from", "must be a date, YYYY-MM-DD")
   }
+  max_rows <- cfg$submissions$max_rows
+  if (!is.null(max_rows) && !(is.numeric(max_rows) && length(max_rows) == 1 && !is.na(max_rows) &&
+                                max_rows >= 1)) {
+    add("error", "submissions$max_rows", "must be a number of rows, 1 or more")
+  }
   if (!is.null(cfg$submissions$bucket$delete_processed) &&
         !rlang::is_bool(cfg$submissions$bucket$delete_processed)) {
     add("error", "submissions$bucket$delete_processed", "must be true or false")
@@ -478,6 +507,12 @@ config_problems <- function(cfg) {
         paste0("the catalog is committed to the default branch of this repository (",
                "catalog_repo is ", repo, "); set catalog_branch (e.g. `catalog`) or a ",
                "catalog_repo of its own"))
+  }
+
+  # Position columns, their rules, grids and refused columns (positions.R).
+  position <- position_problems(cfg)
+  for (i in seq_len(nrow(position))) {
+    add(position$severity[i], position$key[i], position$message[i])
   }
 
   groups <- cfg$target_groups

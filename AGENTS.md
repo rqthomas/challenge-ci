@@ -71,6 +71,9 @@ DRY_RUN=true Rscript -e 'challengeci::run_stage()' <stage>   # from a challenge 
 - Keep each kind of targets file (native parquet, CSV, grid, snapshots) in its own folder tree:
   `arrow::open_dataset(folder)` fails on a CSV in it, and a grid or snapshot there is counted twice.
 - `readr::read_csv(col_select = NULL)` reads no columns (not all); omit the argument instead.
+- R's `yaml` follows YAML 1.1: a bare `y` or `n` reads as `TRUE`/`FALSE`, so `key_columns: [x, y]`
+  becomes `[x, TRUE]`. Read config-like files with the reader in `R/config.R`, which keeps them
+  as text (Python's PyYAML already does).
 - duckdb's `COPY ... (KV_METADATA {...})` needs quoted keys for words like `group`.
 - `duckdbfs::open_dataset()` on a single remote file: pass `recursive = FALSE`,
   or it appends `/**`.

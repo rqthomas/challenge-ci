@@ -16,8 +16,10 @@ format_targets(targets, cfg, duration)
 }
 \value{
 A tibble with columns \code{project_id}, \code{site_id}, \code{datetime} (POSIXct,
-UTC), \code{duration}, \code{variable} and \code{observation}, sorted, with \code{NaN}
-observations as \code{NA}.
+UTC), \code{duration}, the challenge's position columns (see
+\code{\link[=apply_position_rules]{apply_position_rules()}}: checked, rounded, empty when the data have none),
+\code{variable} and \code{observation}, sorted, with \code{NaN} observations as \code{NA}.
+Position rule errors stop with the reasons.
 }
 \description{
 Put targets in the standard format

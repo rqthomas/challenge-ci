@@ -32,6 +32,8 @@ The standardised forecast as a tibble.
 \itemize{
 \item Renames family \code{ensemble} to \code{sample}.
 \item Adds \code{pub_datetime}, \code{reference_date} and the challenge's \code{project_id}.
+\item Applies the challenge's position rules (\code{\link[=apply_position_rules]{apply_position_rules()}}): the
+position columns in the standard order, rounded, empty where left out.
 \item Drops rows before the reference datetime, and rows beyond the variable's
 \code{max_horizon} (in days; 35 for variables not in the config).
 }

@@ -124,6 +124,10 @@ read_submission_parquet <- function(path) {
 #' A `project_id` column is optional. It labels the challenge a row is for; see
 #' [filter_forecast_rows()].
 #'
+#' Position columns are checked by [apply_position_rules()]: their types,
+#' ranges, pairs (`z_ref` with `z`) and `rejected_columns` are errors; unused
+#' position columns and `lon` above 180 are warnings.
+#'
 #' Rows beyond a variable's `max_horizon` are not an error here.
 #' [standardize_forecast()] drops them.
 #'
@@ -218,7 +222,9 @@ validate_forecast <- function(fc, cfg, legacy = FALSE) {
     }
   }
 
-  tibble::tibble(severity = severity, message = problems)
+  positions <- apply_position_rules(fc, cfg)$problems
+  tibble::tibble(severity = c(severity, positions$severity),
+                 message = c(problems, positions$message))
 }
 
 #' Fill in the columns the old submission format left out
@@ -337,6 +343,8 @@ describe_dropped <- function(dropped) {
 #'
 #' * Renames family `ensemble` to `sample`.
 #' * Adds `pub_datetime`, `reference_date` and the challenge's `project_id`.
+#' * Applies the challenge's position rules ([apply_position_rules()]): the
+#'   position columns in the standard order, rounded, empty where left out.
 #' * Drops rows before the reference datetime, and rows beyond the variable's
 #'   `max_horizon` (in days; 35 for variables not in the config).
 #'
@@ -356,6 +364,8 @@ standardize_forecast <- function(fc, cfg, file_info = NULL, pub_datetime = Sys.t
                                  legacy = FALSE) {
   vars <- target_variables(cfg)
   if (legacy) fc <- fill_legacy_columns(fc, cfg, file_info)
+  # Position columns in the standard order, rounded, empty where a file left them out.
+  fc <- apply_position_rules(fc, cfg)$data
 
   # Whole seconds, UTC, as the bundles have always stored it.
   pub_datetime <- lubridate::as_datetime(

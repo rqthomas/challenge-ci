@@ -99,6 +99,7 @@ secrets, which the workflows expose as the environment variables named above.
 | `submissions$repos$pub_datetime` | `processed` | The `pub_datetime` of a forecast read from a git repository. `processed`: the time the submissions stage processes it, as for the bucket. `commit`: the time of the commit that made the file's current content, which is closer to when the forecast was made but is set by the submitter (a commit's date can be changed), so it is not proof of when the forecast was made. If the commit time cannot be found, or is in the future, the processing time is used and the file's row in the published results says so. | submissions |
 | `submissions$repos$max_file_mb` | `100` | Largest forecast file read from a repository. A larger file is reported as invalid (its size is only known once it is fetched). | submissions |
 | `submissions$repos$max_files_per_repo` | `100` | Most new files read from one repository in a run (by path); the rest follow in the next runs. | submissions |
+| `submissions$max_rows` | `10000000` | Most rows a submitted file may have, from any source; a larger file is `invalid`, with its row count and the limit in the reason. Provisional: the default will be set from size measurements of the stages (reading, summaries and scoring in memory). | submissions |
 | `submissions$results_max_rows` | `200` | Rows kept in each model's published results file (`<forecasts_bucket>/submission_results/<model_id>.csv`), which says what happened to each submitted file. | submissions |
 
 A submission file can have any name ending in `.csv`, `.csv.gz` or `.parquet`, in the
@@ -145,6 +146,7 @@ reading the parallel arrays directly.
 | `thumbnail_link` | | Image for the group's catalog page. | catalog |
 | `thumbnail_title` | | Alt text for `thumbnail_link`. | catalog |
 | `focal_sites` | | Suggested starting sites, listed on the dashboard. The dashboard plots forecasts at the first `dashboard$n_plot_sites` of them. | dashboard |
+| `grid` | | The group's grid, for gridded variables: `crs`, `origin` (the outer corner of the first cell: `[west edge, north edge]`), `dx` and `dy` (cell width and height, both positive) and `nx` and `ny` (columns and rows), as in a GeoTIFF's geotransform. Positions are cell centres: `origin_x + (i + 0.5) * dx` and `origin_y - (j + 0.5) * dy`. See [Positions](#positions). | pkg |
 | `sites_column` | | Site metadata column marking this group's sites. Defaults to the lower-case group name. | pkg |
 | `theme` | | Prefix of the group's submission file names, e.g. `terrestrial_daily`. Defaults to the lower-case group name. | baselines |
 | `baselines` | | The group's baseline models, a list. See [Baselines](#baselines). | baselines |
@@ -161,6 +163,31 @@ reading the parallel arrays directly.
 
 Each variable and duration pair must appear only once across all groups.
 Otherwise the horizon for that pair would be ambiguous.
+
+## Positions
+
+A forecast row and a target row are identified by project, site, time, duration and
+variable, and also by a **position** when the challenge has one: a depth in a lake,
+or a place on a grid. The position columns are standard, with built-in meanings and
+rules (`inst/extdata/position_columns.yaml`, `?challengeci::position_rules`):
+
+| Columns | Meaning |
+|---|---|
+| `z`, `z_ref` | vertical position in metres and what it is measured from (`depth_m` from the surface, `height_m` from the bottom) |
+| `lat`, `lon` | latitude and longitude in decimal degrees (WGS84) |
+| `x`, `y` | easting and northing in the challenge's coordinate reference system |
+| `i`, `j` | grid column (from the west) and row (from the north), counted from 0 |
+
+Each pair is given together or left empty together; a variable with no position
+leaves both empty. A challenge uses at most one horizontal system (`lat`/`lon`,
+`x`/`y` or `i`/`j`). For a gridded variable, `lat`/`lon` and `x`/`y` are the
+centre of a cell of the group's `grid`.
+
+| Key | Req. | Description | Used by |
+|---|---|---|---|
+| `key_columns` | | The position columns the challenge uses, e.g. `[z, z_ref]` or `[lat, lon]`. Default none: rows are identified without a position. | pkg |
+| `key_column_rules` | | Changes to the built-in rules, by column: `digits` (numeric columns are rounded to this many decimals when targets are written and forecasts are stored, so equal positions match; defaults `z` 3, `lat`/`lon` 4, `x`/`y` 1), `values` (the allowed `z_ref` values; default `[depth_m, height_m]`) and `crs` (required for `x`/`y`, given on `x`, e.g. `x: {crs: EPSG:32617}`). | pkg |
+| `rejected_columns` | | Columns a submitted file must not have, each with the message shown when it does, e.g. `depth_m: "depth_m is the v1 column; use z and z_ref"`. | submissions |
 
 ## Baselines
 

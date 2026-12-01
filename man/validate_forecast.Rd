@@ -50,6 +50,10 @@ not use (those rows are dropped, see \code{\link[=filter_forecast_rows]{filter_f
 A \code{project_id} column is optional. It labels the challenge a row is for; see
 \code{\link[=filter_forecast_rows]{filter_forecast_rows()}}.
 
+Position columns are checked by \code{\link[=apply_position_rules]{apply_position_rules()}}: their types,
+ranges, pairs (\code{z_ref} with \code{z}) and \code{rejected_columns} are errors; unused
+position columns and \code{lon} above 180 are warnings.
+
 Rows beyond a variable's \code{max_horizon} are not an error here.
 \code{\link[=standardize_forecast]{standardize_forecast()}} drops them.
 }

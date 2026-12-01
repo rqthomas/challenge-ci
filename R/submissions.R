@@ -412,6 +412,13 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
                           if (grepl("\\.parquet$", name)) "parquet" else "CSV", ": ",
                           substr(why, 1, 200))))
   }
+  max_rows <- config_get(cfg, "submissions", "max_rows", default = Inf)
+  if (nrow(fc) > max_rows) {
+    return(invalid(paste0("the file has ", format(nrow(fc), big.mark = ","), " rows; this ",
+                          "challenge reads at most ", format(max_rows, big.mark = ",",
+                                                             scientific = FALSE),
+                          " per file (split the forecast into several files)")))
+  }
   problems <- validate_forecast(fc, cfg, legacy = legacy)
   for (i in seq_len(nrow(problems))) {
     cli::cli_inform(c("!" = "{problems$severity[i]}: {problems$message[i]}"))
