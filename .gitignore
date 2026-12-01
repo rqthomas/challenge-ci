@@ -73,6 +73,10 @@ archive/
 .tmp
 
 *secret*
+# Code about secrets (it holds none): export_secrets() passes a challenge's targets secrets by name.
+!R/secrets.R
+!tests/testthat/test-secrets.R
+!man/export_secrets.Rd
 
 
 
