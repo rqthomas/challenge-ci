@@ -8,6 +8,14 @@ source("R/setup.R")
 sites <- readr::read_csv(data_file("sites.csv"), show_col_types = FALSE)
 groups <- names(cfg$target_groups)
 focal <- purrr::map(cfg$target_groups, function(g) unlist(g$focal_sites))
+# Themes are optional labels; without them the targets are simply listed.
+themes <- variable_themes(cfg)
+themes_sentence <- if (nrow(themes) > 0) {
+  paste0("The ", nrow(variables), ' targets are organised into ', nrow(themes),
+         ' "themes". The themes and links to the target files are included below.')
+} else {
+  paste0("The ", nrow(variables), " targets and links to their files are listed below.")
+}
 ```
 
 <div id="app"><noscript>The charts on this page need JavaScript.</noscript></div>
@@ -21,7 +29,7 @@ init();
 
 The "targets" are time-series of data for use in model development and forecast evaluation. They are updated as new data are made available.
 
-The `r nrow(variables)` targets are organised into `r length(groups)` "themes". The themes and links to the target files are included below.
+`r themes_sentence`
 
 ## Where to start {#sec-starting-sites}
 

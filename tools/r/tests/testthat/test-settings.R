@@ -52,3 +52,11 @@ test_that("the settings file can be named", {
   withr::local_envvar(CHALLENGE_SETTINGS = file.path(dir, "elsewhere.yaml"))
   expect_equal(challenge_settings()$project_id, "p")
 })
+
+test_that("with several groups and no choice it says what to set", {
+  config <- list(target_groups = list(Insitu = list(group_vars = list(a = list())),
+                                      Met = list(group_vars = list(b = list()))))
+  expect_error(target_group(config, list()), "2 target groups .*`group`")
+  expect_equal(target_group(config, list(variable = "B"))$name, "Met")
+  expect_equal(target_group(config, list(group = "insitu"))$name, "Insitu")
+})

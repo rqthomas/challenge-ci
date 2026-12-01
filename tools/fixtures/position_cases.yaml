@@ -1,0 +1,43 @@
+# Cases the engine's apply_position_rules() and the tools' check_positions() (tools/python)
+# must agree on: a challenge's position settings, forecast rows (only the position columns
+# matter), and what is expected: `errors` and `warnings` are text each message must contain,
+# in any order; none means the rows pass.
+- name: depths with their reference pass
+  config: {key_columns: [z, z_ref]}
+  rows: {z: [1.5, 5, null], z_ref: [depth_m, height_m, null]}
+  errors: []
+  warnings: []
+- name: z without z_ref
+  config: {key_columns: [z, z_ref]}
+  rows: {z: [1.5], z_ref: [null]}
+  errors: ["`z_ref` is required whenever `z` is given"]
+- name: z_ref without z
+  config: {key_columns: [z, z_ref]}
+  rows: {z: [null], z_ref: [depth_m]}
+  errors: ["leave `z_ref` empty when `z` is empty"]
+- name: a z_ref the challenge does not allow
+  config: {key_columns: [z, z_ref], key_column_rules: {z_ref: {values: [depth_m]}}}
+  rows: {z: [1], z_ref: [height_m]}
+  errors: ["`z_ref` must be depth_m"]
+- name: a refused column
+  config: {key_columns: [z, z_ref], rejected_columns: {depth_m: "use z and z_ref"}}
+  rows: {z: [1], z_ref: [depth_m], depth_m: [1]}
+  errors: ["column `depth_m`: use z and z_ref"]
+- name: longitude above 180 is wrapped, latitude out of range is refused
+  config: {key_columns: [lat, lon]}
+  rows: {lat: [37.3, 95], lon: [280.2, -80]}
+  errors: ["`lat` must be from -90 to 90"]
+  warnings: ["`lon` above 180 read as west longitude"]
+- name: x and y go together
+  config: {key_columns: [x, y], key_column_rules: {x: {crs: "EPSG:32617"}}}
+  rows: {x: [500000.1, 1], y: [4100000, null]}
+  errors: ["`x` and `y` are given together or left empty together"]
+- name: grid cells are whole numbers from zero
+  config: {key_columns: [i, j]}
+  rows: {i: [1.5, 2], j: [-1, 3]}
+  errors: ["`i` must be a whole number", "`j` must be from 0 to"]
+- name: a position column the challenge does not use is ignored with a warning
+  config: {key_columns: [lat, lon]}
+  rows: {lat: [37.3], lon: [-80], z: [1]}
+  errors: []
+  warnings: ["position column z not used by this challenge; ignored"]

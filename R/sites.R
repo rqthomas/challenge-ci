@@ -12,7 +12,9 @@
 #' group name, e.g. `aquatics` for `Aquatics`.
 #'
 #' @inheritParams group_config
-#' @param group Optional target group name.
+#' @param group Optional target group name. Its sites are the rows with 1 in its
+#'   `sites_column` (default: the lower-case group name); a challenge with one
+#'   group and no such column has every site.
 #' @return A tibble with one row per site.
 #' @export
 #' @examples
@@ -40,7 +42,13 @@ read_sites <- function(cfg, group = NULL) {
 
   if (is.null(group)) return(sites)
 
-  column <- group_config(cfg, group)$sites_column %||% tolower(group)
+  settings <- group_config(cfg, group)
+  column <- settings$sites_column %||% tolower(group)
+  # A challenge with one targets unit needs no column marking its sites: all are its.
+  if (!column %in% names(sites) && is.null(settings$sites_column) &&
+        length(cfg$target_groups) == 1) {
+    return(sites)
+  }
   if (!column %in% names(sites)) {
     cli::cli_abort(c(
       "Site metadata has no {.field {column}} column marking {group} sites.",

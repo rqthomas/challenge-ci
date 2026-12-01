@@ -28,15 +28,27 @@ export function variableLabel(v) {
 
 // <select> of variables grouped by target group. `onChange(variable)`.
 export function variableSelect(meta, selectedId, onChange, { id = 'variable' } = {}) {
-  const groups = [...new Set(meta.variables.map((v) => v.group))];
+  const option = (v) => {
+    const opt = h('option', { value: v.id }, variableLabel(v));
+    if (v.id === selectedId) opt.selected = true;
+    return opt;
+  };
   const select = h('select', { class: 'select', id, 'aria-label': 'Variable', onChange: (e) => onChange(e.target.value) },
-    groups.map((g) => h('optgroup', { label: g },
-      meta.variables.filter((v) => v.group === g).map((v) => {
-        const opt = h('option', { value: v.id }, variableLabel(v));
-        if (v.id === selectedId) opt.selected = true;
-        return opt;
-      }))));
+    hasThemes(meta)
+      // Organised by theme; a variable without one goes under "Other".
+      ? [...new Set(meta.variables.map(themeTitle))].map((t) => h('optgroup', { label: t },
+        meta.variables.filter((v) => themeTitle(v) === t).map(option)))
+      : meta.variables.map(option));
   return select;
+}
+
+// Themes are optional labels that organise variables (see docs/dashboard-data.md).
+export function hasThemes(meta) {
+  return meta.variables.some((v) => v.theme_title);
+}
+
+export function themeTitle(v) {
+  return v.theme_title || 'Other';
 }
 
 export function findVariable(meta, id) {

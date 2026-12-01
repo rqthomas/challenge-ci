@@ -54,3 +54,13 @@ test_that("a run that is not complete yet is a condition to try again later", {
   failing <- fake_python(2)
   expect_error(weather_history(sites, as.Date("2026-11-28"), python = failing$python), "failed")
 })
+
+test_that("submit_forecast() runs challenge submit with the challenge and dry run", {
+  fake <- fake_python(0)
+  expect_true(submit_forecast("forecasts/f.parquet", challenge = "c.yaml", dry_run = TRUE,
+                              python = fake$python))
+  expect_equal(fake$args(),
+               "-m challenge_tools submit forecasts/f.parquet --challenge c.yaml --dry-run")
+  failing <- fake_python(1)
+  expect_false(submit_forecast("f.csv", python = failing$python))
+})

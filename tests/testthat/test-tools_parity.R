@@ -9,10 +9,8 @@ test_that("the engine finds the addresses the submitter tools expect", {
     path <- withr::local_tempfile(fileext = ".yaml")
     writeLines(case$config, path)
     cfg <- read_config(path, validate = FALSE)       # the cases hold only what the addresses need
-    wanted <- tolower(case$settings$theme)
-    group <- names(Filter(function(g) tolower(g$theme %||% "") == wanted, cfg$target_groups))
-    if (length(group) == 0) group <- names(cfg$target_groups)[tolower(names(cfg$target_groups)) == wanted]
-    expect_length(group, 1)
+    s <- case$settings
+    group <- find_target_group(cfg, group = s$group, theme = s$theme, variable = s$variable)
     expect_equal(targets_url(cfg, group, "parquet"), case$expect$targets_url, info = case$name)
     expect_equal(bucket_uri(cfg, "forecasts_bucket", "submission_results", scheme = "https"),
                  case$expect$results_url, info = case$name)

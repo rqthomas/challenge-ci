@@ -81,7 +81,7 @@ test_that("length-one lists and scalars in group_vars are equivalent", {
 test_that("target_variables() gives one tidy row per variable", {
   vars <- target_variables(test_config())
   expect_named(vars, c("group", "variable", "duration", "max_horizon",
-                       "targets_file", "var_doi", "var_citation"))
+                       "targets_file", "var_doi", "var_citation", "theme"))
   expect_equal(vars$variable, c("temperature", "oxygen", "richness"))
   expect_equal(vars$group, c("Lakes", "Lakes", "Birds"))
   expect_equal(vars$max_horizon, c(35, 35, 730))

@@ -18,9 +18,9 @@ relative_to <- function(source, name) {
 #' The challenge a repository submits to
 #'
 #' Reads `challenge.yaml` from the current folder (or the file named by `CHALLENGE_SETTINGS`):
-#' the challenge's `project_id`, the `theme` (the prefix of file names) and `config`, its
-#' configuration file, a path or an address. The environment variable `CHALLENGE_CONFIG`
-#' replaces `config`.
+#' the challenge's `project_id`, `config` (its configuration file, a path or an address) and,
+#' for a challenge with several target groups, which one: `group` (its name), `theme` or
+#' `variable`. The environment variable `CHALLENGE_CONFIG` replaces `config`.
 #'
 #' @param path The settings file. Default: `challenge.yaml` in the current folder.
 #' @return A list.
@@ -30,26 +30,67 @@ challenge_settings <- function(path = NULL) {
   path <- path %||% if (nzchar(env)) env else file.path(getwd(), "challenge.yaml")
   if (!file.exists(path)) {
     stop(path, " not found: run this from the repository's top folder, which has challenge.yaml ",
-         "(project_id, theme and the challenge's configuration file).", call. = FALSE)
+         "(project_id and the challenge's configuration file).", call. = FALSE)
   }
   found <- yaml::read_yaml(path)
   if (nzchar(Sys.getenv("CHALLENGE_CONFIG"))) found$config <- Sys.getenv("CHALLENGE_CONFIG")
   found
 }
 
-# The challenge's configuration file, from a path or an address.
+# The challenge's configuration file, from a path or an address. A bare `y` or `n` stays text
+# (YAML 1.1 would make it a boolean), as in the engine and Python: `key_columns: [x, y]`.
 challenge_config <- function(source) {
-  yaml::yaml.load(paste(readLines(source, warn = FALSE), collapse = "\n"))
+  keep_letter <- function(letters, value) {
+    force(value)
+    function(x) if (x %in% letters) x else value
+  }
+  yaml::yaml.load(paste(readLines(source, warn = FALSE), collapse = "\n"),
+                  handlers = list("bool#yes" = keep_letter(c("y", "Y"), TRUE),
+                                  "bool#no" = keep_letter(c("n", "N"), FALSE)))
 }
 
-# The target group whose theme (or lower-cased name) is `theme`: list(name, group).
-target_group <- function(config, theme) {
-  groups <- config$target_groups
-  found <- Filter(function(n) identical(tolower(groups[[n]]$theme %||% tolower(n)), tolower(theme)),
-                  names(groups))
+# The group settings a configuration may give at the top level beside `variables` (one targets
+# unit, read as the group `targets`), as the engine reads them.
+implicit_group_keys <- c("targets_script", "targets_large_runner", "focal_sites", "sites_column",
+                         "baselines", "targets_file", "targets_parquet_file", "thumbnail_link",
+                         "thumbnail_title", "grid", "theme")
+
+# The configuration's target groups: `target_groups`, or the one group `targets` of a
+# configuration that lists its `variables` at the top level.
+config_groups <- function(config) {
+  if (length(config$target_groups) > 0 || length(config[["variables"]]) == 0) {
+    return(config$target_groups)
+  }
+  list(targets = c(list(group_vars = config[["variables"]]),
+                   config[intersect(implicit_group_keys, names(config))]))
+}
+
+# The target group challenge.yaml means (the engine's find_target_group()): `group` (its name),
+# else `theme`, else `variable` (the group with that variable), else the only group.
+# list(name, group). Names are compared without regard to case.
+target_group <- function(config, settings) {
+  groups <- config_groups(config)
+  same <- function(a, b) tolower(as.character(a)) == tolower(as.character(b))
+  variables_of <- function(g) as.character(unlist(g$variable %||% names(g$group_vars)))
+  if (!is.null(settings$group)) {
+    found <- names(groups)[same(names(groups), settings$group)]
+    what <- paste0("the name '", settings$group, "'")
+  } else if (!is.null(settings$theme)) {
+    found <- Filter(function(n) same(groups[[n]]$theme %||% tolower(n), settings$theme),
+                    names(groups))
+    what <- paste0("the theme '", settings$theme, "'")
+  } else if (!is.null(settings$variable)) {
+    found <- Filter(function(n) any(same(variables_of(groups[[n]]), settings$variable)),
+                    names(groups))
+    what <- paste0("the variable '", settings$variable, "'")
+  } else if (length(groups) == 1) {
+    found <- names(groups)
+  } else {
+    stop("The challenge has ", length(groups), " target groups (", toString(names(groups)),
+         "): say which in challenge.yaml with `group` (or `variable`).", call. = FALSE)
+  }
   if (length(found) == 0) {
-    stop("The challenge's configuration has no target group with the theme '", theme, "'.",
-         call. = FALSE)
+    stop("The challenge's configuration has no target group with ", what, ".", call. = FALSE)
   }
   list(name = found[1], group = groups[[found[1]]])
 }
@@ -83,7 +124,7 @@ challenge_url <- function(name = c("targets_url", "sites_url", "results_url"), p
   address <- switch(
     name,
     targets_url = {
-      found <- target_group(config, settings$theme)
+      found <- target_group(config, settings)
       group <- found$group
       # Not named: the engine's rule for where a group's native targets are.
       durations <- unique(unlist(group$duration %||% lapply(group$group_vars, `[[`, "duration")))

@@ -23,6 +23,34 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **The tools check positions and can upload to a bucket.** `challenge check-forecast` (and R's
+  `check_forecast()`) applies each challenge's position rules, `rejected_columns` and
+  `submissions$max_rows`, from a copy of the engine's rules file that a test keeps identical, and
+  counts the position in its duplicate check; `tools/fixtures/position_cases.yaml` holds cases the
+  engine and the tools must agree on. New `challenge submit FILE` (R: `submit_forecast()`) checks
+  a forecast and uploads it to the challenge's submissions bucket, with the key from the
+  environment variables the configuration names; it refuses a challenge that reads no bucket.
+- **Breaking default: the `mean` baseline is untransformed unless told otherwise.** It always
+  modelled `log(observation + 1)`; it now takes `transform` (`none`, the default, `log`, `log1p`
+  or `sqrt`, one value or a mapping by variable) and `family` (`ensemble`, as before, or `normal`
+  for `mu`/`sigma`), works on daily and weekly series and skips series with fewer than two
+  observations. **To keep a challenge's mean baseline as it was, add `transform: log1p` to its
+  `args`**: it then gives the same forecast draw for draw (a test checks this). `persistence_rw`
+  also takes `transform` as one value, and both floor values outside a log's domain. In a
+  challenge with position columns every baseline runs per site, variable and position.
+- **Themes are optional.** A target group is the unit that makes a targets file (script, sites,
+  baselines); a theme is only a label that organises variables on the dashboard and in the catalog.
+  A variable can have its own `theme` (`group_vars$<v>$theme`); a group's `theme` is the default
+  for its variables, and in a challenge that uses themes a group without one is its own (as
+  before). New optional `themes` block for titles and thumbnails (`variable_themes()`), and
+  `target_variables()` gains a `theme` column. A challenge with no themes lists its variables
+  directly: the variable menus are flat and the catalog's variable collections sit directly
+  under each kind. A challenge with one targets unit can list `variables:` at the top level with
+  the group's settings beside them (read as the group `targets`), and needs no site column marking
+  its sites. `challenge.yaml` no longer needs `theme`: the tools find the targets by `group`,
+  `theme`, `variable`, or the only group (`find_target_group()`; the same rule in
+  `tools/python` and `tools/r`, checked against the shared cases). A challenge whose groups are its
+  themes (NEON, the template) keeps its labels: a group's own theme is titled with the group's name.
 - **Supporting data: observations published but not forecast.** `write_supporting_data(data, cfg,
   name, duration)` publishes rows with the targets' columns and position rules (but variables that
   need not be configured), as parquet with a CSV copy, at

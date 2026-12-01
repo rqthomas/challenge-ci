@@ -601,6 +601,12 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
   sites <- dashboard_sites(cfg)
   group_names <- names(cfg$target_groups)
   vars <- dplyr::left_join(variables, baselines, by = c("variable", "duration"))
+  # Themes organise the variables on the pages; a challenge may have none.
+  themes <- variable_themes(cfg)
+  theme_of <- target_variables(cfg)[c("variable", "duration", "theme")]
+  vars <- dplyr::left_join(dplyr::select(vars, -dplyr::any_of("theme")), theme_of,
+                           by = c("variable", "duration"))
+  vars$theme_title <- themes$title[match(vars$theme, themes$theme)]
   list(
     schema = dashboard_data_schema,
     updated = format_utc(now),
@@ -630,6 +636,8 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
       v <- vars[i, ]
       purrr::compact(list(
         id = v$id, variable = v$variable, duration = v$duration, group = v$group,
+        theme = if (is.na(v$theme)) NULL else v$theme,
+        theme_title = if (is.na(v$theme_title)) NULL else v$theme_title,
         long_name = v$long_name, description = v$description, label = v$label,
         max_horizon = v$max_horizon,
         baseline = if (is.na(v$baseline_model)) NULL else v$baseline_model,
@@ -641,6 +649,11 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
       member <- group_names[vapply(group_names, function(g) isTRUE(s[[g]]), logical(1))]
       list(site_id = s$site_id, site_name = s$site_name, latitude = s$latitude,
            longitude = s$longitude, groups = as.list(member))
+    }),
+    themes = purrr::map(seq_len(nrow(themes)), function(i) {
+      purrr::compact(list(name = themes$theme[i], title = themes$title[i],
+                          thumbnail = if (is.na(themes$thumbnail_link[i])) NULL else
+                            themes$thumbnail_link[i]))
     }),
     groups = purrr::imap(cfg$target_groups, function(g, name) {
       focal <- as.character(unlist(g$focal_sites))

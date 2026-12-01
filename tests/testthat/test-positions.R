@@ -473,3 +473,30 @@ test_that("the Data page describes the challenge's position columns", {
   expect_equal(names_of("forecasts")[6:8], c("site_id", "z", "z_ref"))
   expect_identical(dataset_columns_for(test_config()), dataset_columns)
 })
+
+test_that("the Python tools ship the same position rules", {
+  copy <- test_path("..", "..", "tools", "python", "src", "challenge_tools", "data",
+                    "position_columns.yaml")
+  skip_if_not(file.exists(copy), "not running inside the repository")
+  expect_identical(readLines(copy), readLines(system.file("extdata", "position_columns.yaml",
+                                                           package = "challengeci")))
+})
+
+test_that("the engine agrees with the tools on the shared position cases", {
+  path <- test_path("..", "..", "tools", "fixtures", "position_cases.yaml")
+  skip_if_not(file.exists(path), "tools/ is not in the built package")
+  for (case in read_config_yaml(path)) {
+    rows <- tibble::as_tibble(lapply(case$rows, function(v) {
+      v <- unlist(lapply(v, function(x) if (is.null(x)) NA else x))
+      v
+    }))
+    out <- apply_position_rules(rows, case$config)
+    errors <- out$problems$message[out$problems$severity == "error"]
+    warnings <- out$problems$message[out$problems$severity == "warning"]
+    expect_equal(length(errors), length(case$errors), info = case$name)
+    for (e in case$errors) expect_true(any(grepl(e, errors, fixed = TRUE)), info = paste(case$name, e))
+    for (w in case$warnings) {
+      expect_true(any(grepl(w, warnings, fixed = TRUE)), info = paste(case$name, w))
+    }
+  }
+})

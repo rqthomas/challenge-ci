@@ -6,7 +6,9 @@ A forecast is a .csv, .csv.gz or .parquet file (parquet needs pyarrow, the [parq
 
 Checks the things a challenge rejects a file for: the columns it needs, one model, dates
 after each reference date, missing predictions, one family, the parameters of the family
-and duplicate rows. The file name does not matter: a challenge identifies a forecast by its
+and duplicate rows. For each challenge it also checks the challenge's position columns (z/z_ref,
+lat/lon, x/y or i/j: types, ranges, pairs given together), the columns it refuses, and its limit
+on rows per file. The file name does not matter: a challenge identifies a forecast by its
 model_id and reference_datetime columns.
 
 One file can go to several challenges, and each keeps only the rows that belong to it. Give
@@ -26,10 +28,14 @@ import sys
 import pandas as pd
 import yaml
 
-from .settings import load_text, relative_to, settings
+from .positions import builtin_rules, check_positions
+from .settings import config_groups, load_text, relative_to, settings
 
 NEED = ["model_id", "reference_datetime", "datetime", "duration", "site_id", "variable",
         "family", "parameter", "prediction"]
+
+# The engine's default for submissions$max_rows (rows per file).
+DEFAULT_MAX_ROWS = 10_000_000
 
 # The file types a challenge reads as forecasts (the engine's is_submission_file()).
 FORECAST_FILE = re.compile(r"\.(csv|csv\.gz|parquet)$")
@@ -76,7 +82,10 @@ def check(path):
     elif d["family"].iloc[0] in ("ensemble", "sample"):
         if d["parameter"].nunique() > 500:
             problems.append("more than 500 ensemble members")
-    keys = ["reference_datetime", "site_id", "datetime", "variable", "duration", "parameter"]
+    # A row is also identified by its position (z, lat, ...), when the file has one.
+    positions = [c for c in builtin_rules() if c in d.columns]
+    keys = ["reference_datetime", "site_id", *positions, "datetime", "variable", "duration",
+            "parameter"]
     if "project_id" in d.columns:
         keys.append("project_id")
     if d.duplicated(keys).any():
@@ -98,10 +107,14 @@ def challenge_rules(source):
     sites = pd.read_csv(relative_to(source, sites_url))
     id_column = (sites_cfg.get("columns") or {}).get("site_id", "field_site_id")
     allowed = {}
-    for name, group in (config.get("target_groups") or {}).items():
+    groups = config_groups(config)
+    for name, group in groups.items():
         column = group.get("sites_column") or name.lower()
-        members = set(sites.loc[sites[column].astype(str).isin(["1", "True", "true"]), id_column]
-                      .astype(str))
+        if column not in sites.columns and not group.get("sites_column") and len(groups) == 1:
+            members = set(sites[id_column].astype(str))   # one group: every site (as the engine)
+        else:
+            members = set(sites.loc[sites[column].astype(str).isin(["1", "True", "true"]),
+                                    id_column].astype(str))
         # A group names its variables in `variable` and `duration`, or once each in group_vars.
         vars_ = group.get("group_vars") or {}
         variables = group.get("variable") or list(vars_)
@@ -148,6 +161,16 @@ def main(argv=None):
         if problems and not summary:
             break
         project_id, allowed, minimum = challenge_rules(source)
+        config = yaml.safe_load(load_text(source)) or {}
+        # The challenge's position columns and refused columns (its key_columns, rejected_columns).
+        errors, notes = check_positions(d, config)
+        for note in notes:
+            print(f"  note: {note}")
+        problems += [f"{project_id}: {e}" for e in errors]
+        max_rows = (config.get("submissions") or {}).get("max_rows", DEFAULT_MAX_ROWS)
+        if len(d) > max_rows:
+            problems.append(f"{project_id}: the file has {len(d):,} rows; the challenge reads at "
+                            f"most {int(max_rows):,} per file (split it into several files)")
         reason = rows_kept(d, project_id, allowed, minimum)
         kept = int((reason == "").sum())
         print(f"{project_id}: keeps {kept} of {len(d)} rows")

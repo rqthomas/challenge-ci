@@ -344,9 +344,17 @@ build_model_collection <- function(kind, cfg, inventory, sites, registered, vari
   )
   unlink(list.dirs(ctx$root, recursive = FALSE), recursive = TRUE)
 
-  groups <- purrr::keep(names(cfg$target_groups), function(group) {
-    build_group_collection(group, dplyr::filter(variables, .data$group == !!group), ctx)
-  })
+  # One collection per theme (for a challenge whose groups are its themes, as
+  # before: one per group); with no themes, the variables' collections sit
+  # directly under this one.
+  sections <- catalog_sections(cfg, variables)
+  groups <- if (is.null(sections)) {
+    purrr::compact(purrr::map(seq_len(nrow(variables)), function(i) {
+      build_variable_collection(variables[i, ], NULL, ctx)
+    }))
+  } else {
+    purrr::keep(names(sections), function(id) build_group_collection(sections[[id]], ctx))
+  }
 
   all_sites <- unique(model_sites$site_id)
   collection <- stac_collection(
@@ -374,10 +382,35 @@ build_model_collection <- function(kind, cfg, inventory, sites, registered, vari
   invisible(groups)
 }
 
-# One target group's collection, with its variables and models. Returns
-# whether the group had any data (and so was written).
-build_group_collection <- function(group, variables, ctx) {
+# The catalog's sections: one per theme, named by the theme's title (see
+# variable_themes()), with its variables and thumbnail; `noun` says how the
+# collection describes itself ("group" for a theme that is one group's, as
+# before, else "theme"). NULL for a challenge without themes. Variables without a
+# theme in a challenge that has themes go to a section "Other".
+catalog_sections <- function(cfg, variables) {
+  themes <- variable_themes(cfg)
+  if (nrow(themes) == 0) return(NULL)
+  sections <- purrr::map(seq_len(nrow(themes)), function(i) {
+    th <- themes[i, ]
+    list(id = th$title, title = th$title, noun = if (is.na(th$group)) "theme" else "group",
+         thumbnail_link = th$thumbnail_link, thumbnail_title = th$thumbnail_title,
+         variables = variables[variables$theme %in% th$theme, ])
+  })
+  other <- variables[is.na(variables$theme), ]
+  if (nrow(other) > 0) {
+    sections <- c(sections, list(list(id = "Other", title = "Other", noun = "theme",
+                                      thumbnail_link = NA, thumbnail_title = NA,
+                                      variables = other)))
+  }
+  rlang::set_names(sections, purrr::map_chr(sections, "id"))
+}
+
+# One section's collection (a theme, or a group that is its own theme), with its
+# variables and models. Returns whether it had any data (and so was written).
+build_group_collection <- function(section, ctx) {
   cfg <- ctx$cfg
+  group <- section$id
+  variables <- section$variables
   group_models <- dplyr::filter(ctx$models, .data$variable %in% variables$variable)
   if (nrow(group_models) == 0) {
     log_step("{ctx$spec$title}: no data for {group}")
@@ -389,7 +422,6 @@ build_group_collection <- function(group, variables, ctx) {
     purrr::compact()
   written_vars <- dplyr::filter(variables, .data$catalog_name %in% unlist(written))
 
-  settings <- group_config(cfg, group)
   sites <- ctx$model_sites |>
     dplyr::filter(.data$variable %in% variables$variable) |>
     dplyr::pull("site_id") |>
@@ -397,7 +429,7 @@ build_group_collection <- function(group, variables, ctx) {
   var_list <- paste0("\"", unique(variables$variable), "\"", collapse = ", ")
   collection <- stac_collection(
     id = group, title = group,
-    description = paste0("All variables for the ", group, " group."),
+    description = paste0("All variables for the ", group, " ", section$noun, "."),
     `sci:doi` = challenge_citations(cfg)$doi[1],
     `sci:publications` = publications(cfg, written_vars),
     extensions = c("scientific", "table"),
@@ -417,12 +449,15 @@ build_group_collection <- function(group, variables, ctx) {
         paste(ctx$kind, "for the", group, "variables"),
         filter = paste0("dplyr::filter(variable %in% c(", var_list, "))")
       ),
-      thumbnail = thumbnail_asset(settings$thumbnail_link, settings$thumbnail_title)
+      thumbnail = thumbnail_asset(na_to_null(section$thumbnail_link),
+                                  na_to_null(section$thumbnail_title))
     ))
   )
   write_stac(collection, file.path(ctx$root, group, "collection.json"))
   TRUE
 }
+
+na_to_null <- function(x) if (is.null(x) || length(x) == 0 || is.na(x)) NULL else x
 
 # The organisation hosting the challenge, from the identity settings `host_url` and
 # `host_name` (the older `catalog_config$host_url` and `host_name` are read too).
@@ -444,8 +479,9 @@ publications <- function(cfg, variables) {
   purrr::map2(pubs$doi, pubs$citation, function(doi, citation) list(doi = doi, citation = citation))
 }
 
-# One variable's collection and its model items. Returns the variable's
-# catalog name, or NULL if it has no data.
+# One variable's collection and its model items, in a section (`group`, a
+# theme's collection) or, with `group = NULL`, directly under the kind's
+# collection. Returns the variable's catalog name, or NULL if it has no data.
 build_variable_collection <- function(var, group, ctx) {
   cfg <- ctx$cfg
   models <- dplyr::filter(ctx$models, .data$variable == var$variable,
@@ -459,7 +495,8 @@ build_variable_collection <- function(var, group, ctx) {
     dplyr::filter(.data$variable == var$variable, .data$duration == var$duration) |>
     dplyr::pull("site_id") |>
     unique()
-  dir <- file.path(ctx$root, group, var$catalog_name)
+  dir <- do.call(file.path, as.list(c(ctx$root, group, var$catalog_name)))
+  up <- function(n) paste0(strrep("../", n + length(group)), "catalog.json")
   partition <- c(paste0("project_id=", cfg$project_id), paste0("duration=", var$duration),
                  paste0("variable=", var$variable))
 
@@ -471,7 +508,7 @@ build_variable_collection <- function(var, group, ctx) {
       purrr::map(registered, function(m) {
         list(rel = "item", type = "application/json", href = paste0("./models/", m, ".json"))
       }),
-      stac_standard_links(cfg, parent = "../collection.json", root = "../../../catalog.json")
+      stac_standard_links(cfg, parent = "../collection.json", root = up(2))
     ),
     bbox = stac_bbox(ctx$sites, sites),
     start = min(dated$first), end = max(dated$last),
@@ -479,7 +516,8 @@ build_variable_collection <- function(var, group, ctx) {
     assets = purrr::compact(list(
       data = parquet_asset(public_s3_uri(cfg, ctx$data_path[1], ctx$data_path[2], partition),
                            paste(ctx$kind, "of this variable by every model")),
-      thumbnail = thumbnail_asset(group_config(cfg, group)$thumbnail_link, "Thumbnail Image")
+      # The thumbnail of the variable's targets group, as before.
+      thumbnail = thumbnail_asset(group_config(cfg, var$group)$thumbnail_link, "Thumbnail Image")
     ))
   )
   write_stac(collection, file.path(dir, "collection.json"))
@@ -538,7 +576,9 @@ model_item <- function(m, dates, var, group, partition, ctx) {
     dplyr::pull("site_id")
   site_rows <- ctx$sites[match(sites, ctx$sites$site_id), ]
   code_url <- if (is.na(reg$code_url)) cfg$challenge_url else reg$code_url
-  item_path <- paste(ctx$spec$dir, group, var$catalog_name, "models", paste0(m, ".json"), sep = "/")
+  # `group` is the item's section (theme), or NULL for a challenge without themes.
+  item_path <- paste(c(ctx$spec$dir, group, var$catalog_name, "models", paste0(m, ".json")),
+                     collapse = "/")
   raw_url <- catalog_raw_url(cfg, item_path)
   metadata_url <- bucket_uri(cfg, "model_metadata_bucket", paste0(m, ".json"), scheme = "https")
   data_uri <- public_s3_uri(cfg, ctx$data_path[1], ctx$data_path[2], partition,
@@ -586,7 +626,8 @@ model_item <- function(m, dates, var, group, partition, ctx) {
     links = list(
       list(rel = "collection", href = "../collection.json", type = "application/json",
            title = var$catalog_name),
-      list(rel = "root", href = "../../../../catalog.json", type = "application/json",
+      list(rel = "root", href = paste0(strrep("../", 3 + length(group)), "catalog.json"),
+           type = "application/json",
            title = "Forecast Catalog"),
       list(rel = "parent", href = "../collection.json", type = "application/json",
            title = var$catalog_name),

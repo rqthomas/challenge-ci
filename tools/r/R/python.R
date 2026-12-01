@@ -61,6 +61,28 @@ check_forecast <- function(file, challenge = NULL, python = tools_python()) {
   invisible(run_challenge(args, python) == 0L)
 }
 
+#' Check a forecast and upload it to the challenge's submissions bucket
+#'
+#' Runs `challenge submit`: the file is checked as by [check_forecast()] and, if no problem is
+#' found, uploaded under its own name to the challenge's `submissions_bucket` on
+#' `submissions_endpoint`. The key comes from the environment variables the challenge's
+#' configuration names (`credentials: submissions:`). A challenge that does not read a bucket is
+#' refused. For a challenge's bucket route, such as organizers' models; participants of a challenge
+#' that reads repositories commit their files instead. Needs the Python package's `s3` extra.
+#'
+#' @param file The forecast file (`.csv`, `.csv.gz` or `.parquet`).
+#' @param challenge The challenge's configuration (a path or an address). Default: the one in
+#'   `challenge.yaml`.
+#' @param dry_run Check, but upload nothing (also when `DRY_RUN=true` in the environment).
+#' @inheritParams check_forecast
+#' @return `TRUE` if the file was uploaded (or would be, in a dry run), `FALSE` if not, invisibly.
+#' @export
+submit_forecast <- function(file, challenge = NULL, dry_run = FALSE, python = tools_python()) {
+  args <- c("submit", shQuote(file), if (!is.null(challenge)) c("--challenge", shQuote(challenge)),
+            if (dry_run) "--dry-run")
+  invisible(run_challenge(args, python) == 0L)
+}
+
 #' Check the model description in challenge-model.yaml
 #'
 #' Runs `challenge check-model`: each answer against the challenge's own questions and valid answers

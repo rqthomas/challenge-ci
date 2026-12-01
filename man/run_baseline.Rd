@@ -18,7 +18,9 @@ run_baseline(baseline, targets, vars, cfg, today = Sys.Date())
 \item{today}{The date the forecast is made.}
 }
 \value{
-The forecast in the standard submission format.
+The forecast in the standard submission format, with the
+challenge's position columns: each method runs per site, variable and
+position.
 }
 \description{
 Run one configured baseline
