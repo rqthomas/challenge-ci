@@ -415,3 +415,38 @@ apply_position_rules <- function(df, cfg) {
   others <- setdiff(names(df), columns)
   result(df[c(others, columns)])
 }
+
+# Helpers for the stages ------------------------------------------------------
+
+# The standard position columns a data frame or lazy table has.
+present_positions <- function(x) {
+  intersect(names(builtin_position_rules()), colnames(x))
+}
+
+#' Give a table the challenge's position columns
+#'
+#' Adds each of the challenge's position columns that `x` lacks, empty and of
+#' the column's type: older files, and groups whose variables have no position,
+#' then join and stack with the rest. Works on data frames and on lazy duckdb
+#' tables (as typed `NULL`s).
+#'
+#' @param x A data frame or a lazy duckdb table.
+#' @inheritParams config_get
+#' @return `x` with every position column of the challenge.
+#' @export
+with_position_columns <- function(x, cfg) {
+  rules <- position_rules(cfg)
+  lazy <- inherits(x, "tbl_lazy")
+  for (column in setdiff(names(rules), colnames(x))) {
+    character <- rules[[column]]$type == "character"
+    value <- if (lazy) {
+      dplyr::sql(if (character) "CAST(NULL AS VARCHAR)" else "CAST(NULL AS DOUBLE)")
+    } else if (character) {
+      NA_character_
+    } else {
+      NA_real_
+    }
+    x <- dplyr::mutate(x, !!column := !!value)
+  }
+  x
+}

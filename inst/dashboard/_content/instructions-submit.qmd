@@ -26,6 +26,26 @@ example_link <- if (!is.null(settings$example_submission_repo)) {
 model_questions_table <- challengeci::model_questions_markdown(cfg)
 results_url <- challengeci::bucket_uri(cfg, "forecasts_bucket", "submission_results",
                                        "<model_id>.csv", scheme = "https")
+# The challenge's position columns (depths, grid cells) and refused columns, if any.
+position_rules <- challengeci::position_rules(cfg)
+position_text <- ""
+if (length(position_rules) > 0) {
+  rounding <- purrr::compact(lapply(position_rules, `[[`, "digits"))
+  position_text <- paste0(
+    "Each forecast row also says where it is, with these columns:\n\n",
+    paste0("- `", names(position_rules), "`: ",
+           vapply(position_rules, `[[`, character(1), "description"), collapse = "\n"),
+    "\n\nGive each pair together, or leave both empty for a variable with no position. ",
+    "A row is scored only where a target has the same position",
+    if (length(rounding) > 0) paste0(" (numbers are rounded to ",
+      paste0(rounding, " decimals for `", names(rounding), "`", collapse = ", "), ")"), ".\n")
+}
+rejected <- cfg$rejected_columns
+if (length(rejected) > 0) {
+  position_text <- paste0(position_text, "\nA file with any of these columns is refused:\n\n",
+                          paste0("- `", names(rejected), "`: ", unlist(rejected), collapse = "\n"),
+                          "\n")
+}
 ```
 
 ```{r}
@@ -69,4 +89,5 @@ if (use_bucket) {
       cfg$submissions_endpoint, '` with any S3 client. If you need upload access, email ',
       settings$contact_email, '.\n', sep = '')
 }
+if (nzchar(position_text)) cat('\n#### Positions\n\n', position_text, sep = '')
 ```

@@ -509,6 +509,8 @@ config_problems <- function(cfg) {
                "catalog_repo of its own"))
   }
 
+  for (message in supporting_data_problems(cfg)) add("error", "supporting_data", message)
+
   # Position columns, their rules, grids and refused columns (positions.R).
   position <- position_problems(cfg)
   for (i in seq_len(nrow(position))) {

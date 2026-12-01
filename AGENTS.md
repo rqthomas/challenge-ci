@@ -67,7 +67,7 @@ DRY_RUN=true Rscript -e 'challengeci::run_stage()' <stage>   # from a challenge 
 ## Known traps
 
 - `cfg$targets` partially matches `targets_bucket` in a config that has no `targets` block: use
-  `cfg[["targets"]]`.
+  `cfg[["targets"]]`. The same for `cfg[["supporting_data"]]` (`supporting_data_bucket`).
 - Keep each kind of targets file (native parquet, CSV, grid, snapshots) in its own folder tree:
   `arrow::open_dataset(folder)` fails on a CSV in it, and a grid or snapshot there is counted twice.
 - `readr::read_csv(col_select = NULL)` reads no columns (not all); omit the argument instead.

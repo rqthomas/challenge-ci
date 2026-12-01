@@ -204,11 +204,15 @@ read_targets_data <- function(files, columns = NULL) {
 # yet) is read and copied in.
 open_targets_dataset <- function(files, conn) {
   parquet <- grepl("\\.parquet$", files)
+  # Groups' files can differ in columns (one group with position columns, another
+  # without): several files are read by column name, a missing column empty.
+  by_name <- length(files) > 1
   if (all(parquet)) {
-    duckdbfs::open_dataset(files, format = "parquet", recursive = FALSE, conn = conn)
+    duckdbfs::open_dataset(files, format = "parquet", recursive = FALSE, conn = conn,
+                           unify_schemas = by_name)
   } else if (!any(parquet)) {
     duckdbfs::open_dataset(files, format = "csv", recursive = FALSE, conn = conn,
-                           parser_options = list(nullstr = "NA"))
+                           unify_schemas = by_name, parser_options = list(nullstr = "NA"))
   } else {
     dplyr::copy_to(conn, read_targets_data(files), "targets_all", overwrite = TRUE)
   }

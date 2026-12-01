@@ -301,3 +301,175 @@ test_that("a file over submissions$max_rows is invalid, with the count and the l
   cfg$submissions$max_rows <- 0
   expect_match(config_problems(cfg)$message, "must be a number of rows, 1 or more", all = FALSE)
 })
+
+# Step 3: every stage carries positions.
+
+depth_forecast <- function() {
+  fc <- example_forecast()   # normal, sites AAAA and BBBB, 3 days, temperature
+  at <- function(z, z_ref) dplyr::mutate(fc, z = z, z_ref = z_ref)
+  dplyr::bind_rows(
+    at(1, "depth_m"),
+    dplyr::mutate(at(5, "depth_m"), prediction = prediction + 100),  # far off: a worse score
+    at(9, "depth_m"),                                                # no target here
+    dplyr::mutate(at(NA, NA_character_), variable = "oxygen")        # no position
+  )
+}
+
+test_that("summaries keep each position apart", {
+  skip_if_not_installed("score4cast")
+  std <- standardize_forecast(depth_forecast(), z_config())
+  s <- summarize_submission(std)
+  # One summary row per forecast row of the normal family: per site, day, variable, position.
+  expect_equal(nrow(s), nrow(std) / 2)
+  temps <- s[s$variable == "temperature" & s$site_id == "AAAA" &
+               as.Date(s$datetime) == as.Date("2024-03-01"), ]
+  expect_setequal(temps$z, c(1, 5, 9))
+  expect_equal(temps$mean[temps$z == 5] - temps$mean[temps$z == 1], 100)
+})
+
+test_that("scoring joins each position to its own target, missing matching missing", {
+  skip_if_not_installed("duckdbfs")
+  skip_if_not_installed("score4cast")
+  root <- withr::local_tempdir()
+  cfg <- local_scoring_store(root, with_forecasts = FALSE)
+  cfg$key_columns <- c("z", "z_ref")
+  targets <- tibble::tibble(
+    project_id = "testcast", site_id = "AAAA", duration = "P1D",
+    datetime = as.POSIXct("2024-03-02", tz = "UTC"),
+    z = c(1, 5, NA), z_ref = c("depth_m", "depth_m", NA),
+    variable = c("temperature", "temperature", "oxygen"), observation = c(10, 10, 7)
+  )
+  readr::write_csv(targets, cfg$target_groups$Lakes$targets_file)
+  fc <- standardize_forecast(depth_forecast(), cfg,
+                             pub_datetime = as.POSIXct("2024-03-01 12:00:00", tz = "UTC"))
+  dir.create(file.path(root, "forecasts"), recursive = TRUE)
+  duckdbfs::write_dataset(fc, file.path(root, "forecasts", "bundled-parquet"),
+                          format = "parquet", partitioning = c("project_id", "variable"))
+  conn <- local_duckdb()
+  groups <- suppressMessages(prepare_scoring(cfg, since = as.Date("2024-01-01"), conn = conn))
+  expect_setequal(groups$variable, c("temperature", "oxygen"))
+  joined <- open_scratch(cfg, "score_me", conn) |> dplyr::collect()
+  # AAAA on 2 March only: temperature at 1 m and 5 m (2 rows each, mu and sigma), oxygen with no
+  # position (2 rows); nothing at 9 m, which has no target.
+  expect_equal(nrow(joined), 6)
+  expect_setequal(unique(joined$z), c(1, 5, NA))
+
+  scores <- score_rows(joined)
+  expect_equal(nrow(scores), 3)
+  t1 <- scores$crps[scores$variable == "temperature" & scores$z %in% 1]
+  t5 <- scores$crps[scores$variable == "temperature" & scores$z %in% 5]
+  expect_lt(t1, t5)                          # each depth scored against its own observation
+  expect_true(is.na(scores$z[scores$variable == "oxygen"]))
+})
+
+test_that("merging scores replaces rows per position, and fills positions into old scores", {
+  conn <- local_duckdb()
+  dir <- withr::local_tempdir()
+  base <- scored_row()
+  old <- dplyr::bind_rows(dplyr::mutate(base, z = 1, z_ref = "depth_m", crps = 1),
+                          dplyr::mutate(base, z = 5, z_ref = "depth_m", crps = 2))
+  old_path <- file.path(dir, "old.parquet")
+  arrow::write_parquet(old, old_path)
+  new <- dplyr::mutate(base, z = 5, z_ref = "depth_m", crps = 9)
+  merged <- dplyr::collect(merge_scores(new, old_path, conn = conn))
+  expect_equal(nrow(merged), 2)
+  expect_equal(merged$crps[merged$z == 1], 1)   # the other depth is kept
+  expect_equal(merged$crps[merged$z == 5], 9)   # this depth is replaced
+
+  # Scores written before the challenge had positions read as position-free rows.
+  plain_path <- file.path(dir, "plain.parquet")
+  arrow::write_parquet(base, plain_path)
+  merged <- dplyr::collect(merge_scores(new, plain_path, conn = conn))
+  expect_equal(nrow(merged), 2)
+  expect_true(any(is.na(merged$z)))
+})
+
+test_that("a bundle and new rows with different columns are stacked by name", {
+  dir <- withr::local_tempdir()
+  old <- write_rows(dir, "old.parquet")
+  new <- write_rows(dir, "new.parquet", pub_datetime = as.POSIXct("2024-03-02 12:00:00", tz = "UTC"),
+                    z = 1.5, z_ref = "depth_m")
+  out <- read_all(merge_bundle(new, old, file.path(dir, "bundle.parquet")))
+  expect_equal(nrow(out), 2)
+  expect_equal(sum(is.na(out$z)), 1)
+  expect_equal(out$z_ref[!is.na(out$z)], "depth_m")
+})
+
+test_that("with_position_columns adds typed empty columns to data frames and lazy tables", {
+  cfg <- z_config()
+  df <- with_position_columns(tibble::tibble(a = 1), cfg)
+  expect_type(df$z, "double")
+  expect_type(df$z_ref, "character")
+  conn <- local_duckdb()
+  lazy <- dplyr::copy_to(conn, tibble::tibble(a = 1), "t_positions")
+  out <- dplyr::collect(with_position_columns(lazy, cfg))
+  expect_type(out$z, "double")
+  expect_type(out$z_ref, "character")
+})
+
+test_that("forecast and targets files have one entry per position", {
+  now <- as.POSIXct("2024-03-10", tz = "UTC")
+  ref <- as.POSIXct("2024-03-05", tz = "UTC")
+  v <- list(variable = "temperature", id = "temperature_P1D", duration = "P1D", max_horizon = 30)
+  latest <- tidyr::expand_grid(model_id = "m", site_id = "AAAA", variable = "temperature",
+                               z = c(1, 5)) |>
+    dplyr::mutate(z_ref = "depth_m", reference_datetime = ref, datetime = ref + 86400,
+                  mean = z * 10, `quantile02.5` = mean - 1, `quantile97.5` = mean + 1)
+  obs <- tibble::tibble(site_id = "AAAA", variable = "temperature", duration = "P1D",
+                        datetime = ref - 86400 * 0:1, z = 1, z_ref = "depth_m",
+                        observation = c(10, 11))
+  scored <- dplyr::mutate(latest[0, ], observation = numeric())
+  file <- forecast_json(v, "AAAA", latest, scored, obs, now)
+  expect_equal(vapply(file$positions, `[[`, character(1), "key"),
+               c("z=1;z_ref=depth_m", "z=5;z_ref=depth_m"))
+  expect_equal(vapply(file$positions, `[[`, character(1), "label"), c("1 m deep", "5 m deep"))
+  expect_equal(file$positions[[2]]$position, list(z = 5, z_ref = "depth_m"))
+  # Each position has its own forecast and observations; the top level is the first's.
+  expect_equal(unlist(file$positions[[2]]$sets[[1]]$models$m$m), 50)
+  expect_length(unlist(file$positions[[2]]$obs$v), 0)
+  expect_equal(file$obs, file$positions[[1]]$obs)
+
+  targets <- targets_json(v, obs, now)
+  expect_equal(targets$sites$AAAA$positions[[1]]$key, "z=1;z_ref=depth_m")
+  expect_equal(unlist(targets$sites$AAAA$v), c(11, 10))
+
+  # Without position columns the files are as before: no positions list.
+  plain <- forecast_json(v, "AAAA", dplyr::select(latest[1, ], -"z", -"z_ref"), dplyr::select(scored, -"z", -"z_ref"),
+                         dplyr::select(obs, -"z", -"z_ref"), now)
+  expect_null(plain$positions)
+  expect_equal(names(plain), c("schema", "variable", "site_id", "obs", "sets", "updated"))
+})
+
+test_that("a position with no value is labelled, and rows match missing to missing", {
+  expect_equal(position_entry(tibble::tibble(z = NA_real_, z_ref = NA_character_))$key, "none")
+  expect_equal(position_label(list()), "No position")
+  expect_equal(position_label(list(lat = 45.1, lon = -84.2)), "45.1, -84.2")
+  expect_equal(position_label(list(i = 3, j = 4)), "cell (3, 4)")
+  df <- tibble::tibble(z = c(1, NA), z_ref = c("depth_m", NA))
+  expect_equal(nrow(rows_at(df, tibble::tibble(z = NA_real_, z_ref = NA_character_))), 1)
+})
+
+test_that("the leaderboard compares a model with the baseline at the same position", {
+  conn <- local_duckdb()
+  now <- as.POSIXct("2024-03-10", tz = "UTC")
+  scores <- tidyr::expand_grid(model_id = c("m", "climatology"), z = c(1, 5)) |>
+    dplyr::mutate(variable = "temperature", site_id = "AAAA", z_ref = "depth_m",
+                  reference_datetime = as.POSIXct("2024-03-05", tz = "UTC"),
+                  datetime = as.POSIXct("2024-03-06", tz = "UTC"),
+                  crps = ifelse(model_id == "m", 1, z))   # baseline 1 at 1 m, 5 at 5 m
+  lazy <- dplyr::copy_to(conn, scores, "scores_positions")
+  baselines <- tibble::tibble(variable = "temperature", duration = "P1D",
+                              baseline_model = "climatology")
+  rows <- leaderboard_rows(lazy, baselines, now, windows = 30, max_horizon = 35, conn = conn) |>
+    dplyr::filter(.data$model_id == "m") |> dplyr::collect()
+  expect_equal(nrow(rows), 2)                     # not 4: no cross-depth matches
+  expect_equal(sort(rows$crps_base), c(1, 5))
+})
+
+test_that("the Data page describes the challenge's position columns", {
+  columns <- dataset_columns_for(z_config())
+  names_of <- function(name) vapply(columns[[name]], `[`, character(1), 1)
+  expect_equal(names_of("targets")[4:7], c("duration", "z", "z_ref", "variable"))
+  expect_equal(names_of("forecasts")[6:8], c("site_id", "z", "z_ref"))
+  expect_identical(dataset_columns_for(test_config()), dataset_columns)
+})

@@ -3,7 +3,7 @@
 
 import { h, mount } from '../dom.js';
 import * as data from '../data.js';
-import { boot, variableSelect, findVariable, chips, empty, variableLabel } from '../common.js';
+import { boot, variableSelect, findVariable, chips, empty, variableLabel, positionSelect } from '../common.js';
 import { readState, writeState } from '../state.js';
 import { rankModels } from '../board.js';
 import { forecastChart, nearest, SERIES_COLORS } from '../chart.js';
@@ -25,6 +25,7 @@ export function init() {
     const state = {
       variable: findVariable(meta, saved.variable).id,
       site: saved.site || null,
+      position: saved.position || null, // a key of the file's positions, when it has them
       set: saved.set || 'latest',
       selected: null, // model ids, in colour order
       day: saved.day ? Number(saved.day) : 7,
@@ -44,10 +45,15 @@ export function init() {
       const variable = findVariable(meta, state.variable);
       const sites = sitesFor(variable);
       if (!sites.includes(state.site)) state.site = sites[0] || null;
-      const [file, board] = await Promise.all([
+      const [whole, board] = await Promise.all([
         state.site ? data.forecast(variable.id, state.site) : null, data.leaderboard(variable.id)]);
       const ranking = board ? rankModels(board, variable.windows[1], { minForecasts: 0 }) : { rows: [], bySkill: false };
-      loaded = { variable, sites, file, board, ranking };
+      // A challenge with positions (depths, grid cells) has a forecast and observations per
+      // position; the rest of the page works on the chosen one.
+      const positions = whole?.positions || [];
+      if (positions.length && !positions.some((p) => p.key === state.position)) state.position = positions[0].key;
+      const file = positions.length ? positions.find((p) => p.key === state.position) : whole;
+      loaded = { variable, sites, file, positions, board, ranking };
       const sets = file?.sets || [];
       if (!sets.some((s) => s.id === state.set)) state.set = sets[0]?.id || 'latest';
       const models = Object.keys(sets.find((s) => s.id === state.set)?.models || {});
@@ -94,7 +100,7 @@ export function init() {
     }
 
     function drawControls() {
-      const { variable, sites, file, ranking } = loaded;
+      const { variable, sites, file, positions, ranking } = loaded;
       const sets = file?.sets || [];
       const count = Object.keys(sets.find((s) => s.id === state.set)?.models || {}).length;
       mount(controls,
@@ -102,6 +108,7 @@ export function init() {
         variableSelect(meta, state.variable, (id) => { state.variable = id; state.selected = null; refresh(); }),
         h('span', { class: 'field-label', style: 'margin-top:18px' }, 'Site'),
         chips(sites.map((s) => ({ value: s, label: s })), state.site, (s) => { state.site = s; state.selected = null; refresh(); }),
+        positions.length > 1 ? positionSelect(positions, state.position, (key) => { state.position = key; state.selected = null; refresh(); }) : null,
         h('span', { class: 'field-label', style: 'margin-top:18px' }, 'Forecast'),
         chips(sets.map((s) => ({
           value: s.id,
@@ -151,7 +158,7 @@ export function init() {
       mount(main,
         h('div', { class: 'card' },
           h('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:6px' },
-            h('div', null, h('div', { style: 'font-weight:600;font-size:17px' }, `${variableLabel(variable)} at ${state.site}`),
+            h('div', null, h('div', { style: 'font-weight:600;font-size:17px' }, `${variableLabel(variable)} at ${state.site}${file.label ? `, ${file.label}` : ''}`),
               h('div', { class: 'small muted' }, `Forecast made ${dayYear(reference)} · median with 95% interval`)),
             h('div', { class: 'small muted', style: 'align-self:flex-end' }, set.id === 'latest' ? 'Observations up to the forecast' : 'Observations since the forecast are shown')),
           series.length
@@ -172,7 +179,7 @@ export function init() {
     }
 
     function snapshot() {
-      return { variable: state.variable, site: state.site, set: state.set, day: state.day };
+      return { variable: state.variable, site: state.site, position: state.position, set: state.set, day: state.day };
     }
     async function refresh() {
       await load();

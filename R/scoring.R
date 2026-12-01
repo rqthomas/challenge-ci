@@ -13,6 +13,21 @@ score_key_cols <- c(obs_key_cols, "model_id", "family", "reference_datetime")
 # so a resubmission's scores replace only its own rows).
 score_row_cols <- c(score_key_cols, "pub_datetime")
 
+# The same, with the challenge's position columns: a row is also identified by
+# where it is (G1 of the VERA port plan). Joins on them match missing to missing.
+obs_keys <- function(cfg) c(obs_key_cols, position_columns(cfg))
+score_keys <- function(cfg) c(score_key_cols, position_columns(cfg))
+
+# Opens a bundled dataset for scoring. With position columns, its files may
+# differ in columns (written before a challenge had positions), so they are read
+# by name and the missing columns added empty.
+open_for_scoring <- function(uri, cfg, conn) {
+  positioned <- length(position_columns(cfg)) > 0
+  data <- open_dataset_if_any(uri, conn = conn, unify_schemas = positioned)
+  if (is.null(data) || !positioned) return(data)
+  with_position_columns(data, cfg)
+}
+
 #' Where scoring keeps its working files
 #'
 #' @inheritParams config_get
@@ -68,6 +83,7 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
   project <- cfg$project_id
 
   targets <- open_targets_dataset(targets_files(cfg), conn) |>
+    with_position_columns(cfg) |>
     dplyr::filter(.data$project_id == project, .data$datetime > since,
                   !is.na(.data$observation))
 
@@ -79,9 +95,7 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
   # Either dataset may not exist yet: a new challenge has no bundled forecasts
   # until bundling has run, and no scores until the first scoring run. A missing
   # dataset is NULL, not an error.
-  forecasts <- open_dataset_if_any(
-    bucket_uri(cfg, "forecasts_bucket", "bundled-parquet"), conn = conn
-  )
+  forecasts <- open_for_scoring(bucket_uri(cfg, "forecasts_bucket", "bundled-parquet"), cfg, conn)
   if (!is.null(forecasts)) {
     forecasts <- forecasts |>
       dplyr::filter(.data$project_id == project, .data$datetime > since,
@@ -92,9 +106,7 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
       filter_max_horizon(cfg)
   }
 
-  scores <- open_dataset_if_any(
-    bucket_uri(cfg, "scores_bucket", "bundled-parquet"), conn = conn
-  )
+  scores <- open_for_scoring(bucket_uri(cfg, "scores_bucket", "bundled-parquet"), cfg, conn)
   if (!is.null(scores)) {
     scores <- scores |>
       dplyr::filter(.data$project_id == project, .data$datetime > since,
@@ -114,7 +126,7 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
     open_scratch(cfg, folder, conn)
   }
   forecasts <- copy(forecasts, "forecasts")
-  if (!is.null(scores)) scores <- dplyr::select(scores, dplyr::all_of(score_key_cols))
+  if (!is.null(scores)) scores <- dplyr::select(scores, dplyr::all_of(score_keys(cfg)))
   scores <- copy(scores, "scores")
   targets <- copy(targets, "targets")
   nothing <- tibble::tibble(project_id = character(), duration = character(),
@@ -126,9 +138,11 @@ prepare_scoring <- function(cfg, since = Sys.Date() - lubridate::dmonths(6),
   }
 
   log_step("Finding unscored forecasts with observations")
-  if (!is.null(scores)) forecasts <- dplyr::anti_join(forecasts, scores, by = score_key_cols)
+  if (!is.null(scores)) {
+    forecasts <- dplyr::anti_join(forecasts, scores, by = score_keys(cfg), na_matches = "na")
+  }
   forecasts |>
-    dplyr::inner_join(targets, by = obs_key_cols) |>
+    dplyr::inner_join(targets, by = obs_keys(cfg), na_matches = "na") |>
     dplyr::group_by(.data$variable, .data$model_id) |>
     duckdbfs::write_dataset(scratch_uri(cfg, "score_me"), conn = conn)
 
@@ -169,11 +183,15 @@ clear_scratch <- function(cfg, folder) {
 #' @export
 score_rows <- function(joined) {
   rlang::check_installed("score4cast")
+  # Position columns (z, lat, ...) identify the row too; score4cast groups and
+  # joins by them (missing matches missing in its in-memory joins).
+  positions <- present_positions(joined)
   observations <- joined |>
-    dplyr::distinct(dplyr::across(dplyr::all_of(c(obs_key_cols, "observation"))))
+    dplyr::distinct(dplyr::across(dplyr::all_of(c(obs_key_cols, positions, "observation"))))
   joined |>
     dplyr::select(-"observation") |>
-    score4cast::crps_logs_score(observations, extra_groups = c("project_id", "duration"))
+    score4cast::crps_logs_score(observations,
+                                extra_groups = c("project_id", "duration", positions))
 }
 
 #' Merge new scores into existing ones
@@ -190,10 +208,18 @@ score_rows <- function(joined) {
 #' @return A lazy duckdb table of the merged scores, without duplicate rows.
 #' @export
 merge_scores <- function(new, existing, conn = duckdbfs::cached_connection()) {
+  positions <- present_positions(new)
   new <- duckdbfs::as_dataset(new, conn = conn)
   if (is.null(existing)) return(dplyr::distinct(new))
-  kept <- duckdbfs::open_dataset(existing, conn = conn) |>
-    dplyr::anti_join(new, by = score_row_cols, na_matches = "na") |>
+  kept <- duckdbfs::open_dataset(existing, conn = conn, unify_schemas = length(positions) > 0)
+  # Scores written before the challenge had positions lack the columns: empty.
+  for (column in setdiff(positions, colnames(kept))) {
+    type <- if (is.character(dplyr::pull(utils::head(new, 1), column))) "VARCHAR" else "DOUBLE"
+    kept <- dplyr::mutate(kept, !!column := dplyr::sql(paste0("CAST(NULL AS ", type, ")")))
+  }
+  kept <- kept |>
+    dplyr::anti_join(new, by = c(score_row_cols, positions), na_matches = "na") |>
+    dplyr::select(dplyr::all_of(colnames(new))) |>
     dplyr::compute()
   dplyr::distinct(dplyr::union_all(kept, new))
 }

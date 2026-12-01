@@ -413,20 +413,24 @@ standardize_forecast <- function(fc, cfg, file_info = NULL, pub_datetime = Sys.t
 #'
 #' Mean, median, standard deviation and 80% and 95% intervals for each forecast
 #' row, as stored in the summaries bucket. Duplicate rows for the same ensemble
-#' member are averaged first.
+#' member are averaged first. Position columns (`z`, `lat`, ...) are kept: each
+#' position has its own summary.
 #'
 #' @param fc Forecast from [standardize_forecast()].
 #' @return A tibble of summaries with a `reference_date` column.
 #' @export
 summarize_submission <- function(fc) {
   rlang::check_installed("score4cast")
+  # Position columns are part of a row's identity: without them, every depth (or
+  # grid cell) of a variable would be averaged into one summary.
+  positions <- present_positions(fc)
   keys <- c("site_id", "datetime", "reference_datetime", "family", "duration",
             "model_id", "parameter", "pub_datetime", "reference_date",
-            "variable", "project_id")
+            "variable", "project_id", positions)
   fc |>
     dplyr::summarise(prediction = mean(.data$prediction),
                      .by = dplyr::any_of(keys)) |>
-    score4cast::summarize_forecast(extra_groups = c("duration", "project_id")) |>
+    score4cast::summarize_forecast(extra_groups = c("duration", "project_id", positions)) |>
     dplyr::mutate(reference_date = lubridate::as_date(.data$reference_datetime))
 }
 

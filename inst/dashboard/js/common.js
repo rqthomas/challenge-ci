@@ -51,6 +51,18 @@ export function chips(options, selected, onPick, { round = false } = {}) {
   }, o.label)));
 }
 
+// The position chooser (a depth, a grid cell) for files that list `positions`: a labelled
+// select, since a challenge can have many positions.
+export function positionSelect(positions, selectedKey, onChange, { id = 'position' } = {}) {
+  const select = h('select', { class: 'select', id, 'aria-label': 'Position', onChange: (e) => onChange(e.target.value) },
+    positions.map((p) => {
+      const opt = h('option', { value: p.key }, p.label);
+      if (p.key === selectedKey) opt.selected = true;
+      return opt;
+    }));
+  return h('div', null, h('label', { class: 'field-label', for: id, style: 'margin-top:18px;display:block' }, 'Position'), select);
+}
+
 export function typePill(type, baseline) {
   if (baseline) return h('span', { class: 'pill pill-base' }, 'Baseline');
   return h('span', { class: 'pill' }, type || 'Not described');

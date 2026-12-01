@@ -11,7 +11,9 @@ column_descriptions(kind)
 \code{"targets"}.}
 }
 \value{
-A named character vector: column name = description.
+A named character vector: column name = description. Except for
+\code{"noaa"}, it also describes the standard position columns (see
+\code{\link[=builtin_position_rules]{builtin_position_rules()}}).
 }
 \description{
 Column descriptions shipped with the package

@@ -73,6 +73,7 @@ There are four stores. A store is an S3 endpoint plus its credentials:
 | `noaa_forecast_bucket` | | NOAA GEFS driver forecasts, one folder per stage. | drivers, catalog |
 | `model_metadata_bucket` | | One JSON file per registered model, named `<model_id>.json`. Challenges may share it, so a model registered without answers never replaces an existing file. | catalog |
 | `supporting_data_bucket` | | Observations that are not targets, such as hourly lake temperature profiles. | targets |
+| `supporting_data` | | Observations published for participants but not forecast or scored, e.g. hourly profiles beside daily targets: a list of `{name, duration, description}`. A targets script writes each with `write_supporting_data(data, cfg, name, duration)` (same columns and position rules as targets; the variables need not be configured) to `<supporting_data_bucket>/project_id=<id>/duration=<D>/<name>.parquet`, with a CSV copy; the Data page lists them. Needs `supporting_data_bucket`. | targets, dashboard |
 | `processed_submissions` | | CSV recording which submissions have been processed. It stands in for deleting them; see the comment in the config file. | submissions |
 | `scratch$endpoint` | | Host of the `scratch` store. | scoring |
 | `scratch$bucket` | | Scratch bucket and prefix. The `score_me`, `forecasts`, `scores` and `targets` folders under it are deleted at the start of each scoring run. | scoring |

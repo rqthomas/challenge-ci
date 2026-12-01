@@ -23,6 +23,33 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- **Supporting data: observations published but not forecast.** `write_supporting_data(data, cfg,
+  name, duration)` publishes rows with the targets' columns and position rules (but variables that
+  need not be configured), as parquet with a CSV copy, at
+  `<supporting_data_bucket>/project_id=<id>/duration=<D>/<name>.parquet`
+  (`supporting_data_url()`). List them in the new optional `supporting_data` (`{name, duration,
+  description}`) and the Data page shows them. No stage reads them: they are not scored and get
+  no baselines. For example a challenge's hourly profiles beside its daily targets.
+- **Positions: forecasts and targets can say where they are.** New optional `key_columns` lists
+  the standard position columns a challenge uses: `z`/`z_ref` (a depth or height), `lat`/`lon`,
+  `x`/`y` (with a `crs`) or `i`/`j` (grid cells), with built-in rules in
+  `inst/extdata/position_columns.yaml` (`builtin_position_rules()`, `position_rules()`).
+  `key_column_rules` changes `digits`, `values` or `crs`; a group's `grid` describes a grid
+  (GeoTIFF geotransform convention); `rejected_columns` refuses columns with a message (for
+  example a v1 column). The config check reports wrong settings. Every stage carries the
+  positions:
+  - forecasts and targets are checked and rounded by the same rules (`apply_position_rules()`):
+    pairs given together, `z_ref` required with `z` and empty without it, ranges, `lon` 0-360;
+  - the targets have the position columns after `duration`, their duplicate check includes
+    duration and position, and the regular grid and parquet order are per position;
+  - summaries, scoring (joins match missing to missing), bundling and score merging keep each
+    position apart; files written before a challenge had positions are read by column name;
+  - the dashboard's forecast and targets files list `positions` (see `docs/dashboard-data.md`)
+    and the Forecasts and Targets pages have a position selector; the Data and Instructions
+    pages and the catalog describe the columns.
+  A challenge without `key_columns` is unchanged. Also new: `submissions$max_rows` (default 10
+  million, provisional) refuses larger files. Config files now keep a bare `y` or `n` as text
+  (R's YAML reader turned them into booleans, unlike Python's).
 - **Bucket file names are free too.** A file in the submissions bucket no longer has to be
   named `<theme>-<YYYY-MM-DD>-<model_id>`: like a repository file, it is identified by its
   `model_id` and `reference_datetime` columns, and who may submit it (the registry's
