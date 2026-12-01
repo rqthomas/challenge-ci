@@ -1,6 +1,6 @@
 Package: challengetools
 Title: Tools for Submitting Forecasts to a Challenge Built on 'challenge-ci'
-Version: 0.0.1
+Version: 0.1.0
 Authors@R: person("Quinn", "Thomas", email = "rqthomas@vt.edu", role = c("aut", "cre"))
 Description: Helpers for a repository that submits forecasts to a forecasting challenge built on
     'challenge-ci': find the challenge's targets, sites and published results from the
