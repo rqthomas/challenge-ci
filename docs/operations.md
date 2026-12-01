@@ -7,11 +7,23 @@ at a released version:
 ```yaml
 jobs:
   run:
-    uses: eco4cast/challenge-ci/.github/workflows/_scoring.yaml@v0.1.0
+    uses: eco4cast/challenge-ci/.github/workflows/_scoring.yaml@v0.2.0
     with:
       dry_run: ${{ inputs.dry_run || false }}
-    secrets: inherit
+    secrets:
+      EFI_NRP_KEY: ${{ secrets.EFI_NRP_KEY }}
+      EFI_NRP_SECRET: ${{ secrets.EFI_NRP_SECRET }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
 ```
+
+The trigger names each secret the reusable workflow declares (`on.workflow_call.secrets`)
+rather than using `secrets: inherit`: GitHub passes inherited secrets only to reusable
+workflows of the caller's own organization or enterprise, so a challenge in another
+organization than the engine (VERA's `LTREB-reservoirs` calling `eco4cast/challenge-ci`)
+would get none, without an error. A secret the repository does not have arrives empty. The
+targets trigger also passes `CHALLENGE_SECRETS: ${{ toJSON(secrets) }}`, from which the
+secrets named in `ci$targets_secrets` reach the targets scripts.
 
 The reusable workflow reads the challenge's config with `yq` (`_config.yaml`):
 the container image (`ci$docker_image`, default the engine's base image of

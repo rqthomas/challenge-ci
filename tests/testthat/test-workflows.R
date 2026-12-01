@@ -78,7 +78,8 @@ test_that("the pipeline passes only inputs its stages declare, and its cron avoi
     called <- read_workflow(file.path(engine, sub("^.*/(_[a-z0-9_-]+\\.yaml)@main$", "\\1", j$uses)))
     declared <- names(triggers(called)$workflow_call$inputs)
     expect_true(all(names(j$with) %in% declared), info = job)
-    expect_identical(j$secrets, "inherit", info = job)
+    # Secrets by name, not `inherit`, which reaches only the caller's own organization.
+    expect_setequal(names(j$secrets), names(triggers(called)$workflow_call$secrets))
   }
   cron <- triggers(wf)$schedule[[1]]$cron
   expect_length(cron, 1)
@@ -133,9 +134,35 @@ test_that("the targets workflow passes the secrets named in the config, and no f
   job <- read_workflow(file.path(dir, "_targets.yaml"))$jobs$targets
   step <- purrr::detect(job$steps, function(s) identical(s$name, "Pass the challenge's secrets"))
   expect_match(step$run, "challengeci::export_secrets()", fixed = TRUE)
-  expect_equal(step$env$ALL_SECRETS, "${{ toJSON(secrets) }}")
+  expect_equal(step$env$ALL_SECRETS, "${{ secrets.CHALLENGE_SECRETS || toJSON(secrets) }}")
   expect_null(job$env$EDI_ACCESS_KEY)
   # It runs before the scripts.
   names <- vapply(job$steps, function(s) s$name %||% "", "")
   expect_lt(which(names == "Pass the challenge's secrets"), which(names == "Generate targets"))
+})
+
+test_that("every trigger passes, by name, exactly the secrets its engine workflow declares", {
+  # `secrets: inherit` passes nothing to a reusable workflow of another organization (a
+  # challenge in LTREB-reservoirs calling the engine), so the triggers name each secret,
+  # and each engine workflow declares every secret it reads.
+  triggers_dir <- workflows_dir("inst", "workflows")
+  engine <- workflows_dir(".github", "workflows")
+  for (f in list.files(engine, "^_.*[.]yaml$", full.names = TRUE)) {
+    text <- paste(readLines(f), collapse = "\n")
+    read <- setdiff(unique(regmatches(text, gregexpr("(?<=secrets\\.)[A-Z0-9_]+", text, perl = TRUE))[[1]]),
+                    c("GITHUB_TOKEN", "CHALLENGE_SECRETS"))
+    declared <- names(triggers(read_workflow(f))$workflow_call$secrets)
+    expect_true(all(read %in% declared), info = basename(f))
+  }
+  for (f in list.files(triggers_dir, "[.]yaml$", full.names = TRUE)) {
+    wf <- read_workflow(f)
+    for (job in names(wf$jobs)) {
+      j <- wf$jobs[[job]]
+      if (is.null(j$uses)) next
+      expect_false(identical(j$secrets, "inherit"), info = paste(basename(f), job))
+      called <- read_workflow(file.path(engine, sub("^.*/(_[a-z0-9_-]+\\.yaml)@main$", "\\1", j$uses)))
+      expect_setequal(names(j$secrets) %||% character(),
+                      names(triggers(called)$workflow_call$secrets) %||% character())
+    }
+  }
 })

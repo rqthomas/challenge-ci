@@ -3,12 +3,21 @@
 # challenge repository's gh-pages branch.
 #
 # Reusable: a challenge repository calls it from a short trigger workflow (see
-# inst/workflows/dashboard.yaml in the engine), with `secrets: inherit` and
+# inst/workflows/dashboard.yaml in the engine), passing the secrets declared below by name and
 # `permissions: contents: write` so it can push to gh-pages.
 name: dashboard
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
     inputs:
       dry_run:
         description: Build the site but publish nothing and ping no healthcheck.

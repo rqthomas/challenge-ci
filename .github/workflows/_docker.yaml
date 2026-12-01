@@ -3,13 +3,25 @@
 # ci$docker_image, plus a dated tag that is never overwritten.
 #
 # Reusable: a challenge repository calls it from a short trigger workflow (see
-# inst/workflows/docker.yaml in the engine), with `secrets: inherit`. Pushing
+# inst/workflows/docker.yaml in the engine), passing the secrets declared below by name. Pushing
 # to Docker Hub needs DOCKERHUB_USERNAME and DOCKERHUB_TOKEN; GHCR images use
 # the built-in token.
 name: challenge-image
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      DOCKERHUB_TOKEN:
+        description: Docker Hub access token, for an image pushed to Docker Hub.
+        required: false
+      DOCKERHUB_USERNAME:
+        description: Docker Hub user, for an image pushed to Docker Hub.
+        required: false
+      PAT:
+        description: GitHub token for package installs during the image build (optional).
+        required: false
     inputs:
       dry_run:
         description: Build the image without pushing it.

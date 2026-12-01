@@ -3,11 +3,26 @@
 #
 # Reusable: a challenge repository calls it from a short trigger workflow that
 # holds the daily and weekly schedules (see inst/workflows/baselines.yaml in
-# the engine), with `secrets: inherit`.
+# the engine), passing the secrets declared below by name.
 name: baseline-forecasts
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      AWS_ACCESS_KEY_SUBMISSIONS:
+        description: Access key of the submissions store, when one is used.
+        required: false
+      AWS_SECRET_ACCESS_KEY_SUBMISSIONS:
+        description: Secret key of the submissions store, when one is used.
+        required: false
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
     inputs:
       dry_run:
         description: Read real data but write nothing to S3, publish nothing and ping no healthcheck.

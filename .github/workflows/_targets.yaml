@@ -3,12 +3,33 @@
 # with `targets_large_runner: true` runs on ci$large_runner.
 #
 # Reusable: a challenge repository calls it from a short trigger workflow that
-# holds the schedule (see inst/workflows/targets.yaml in the engine), with
-# `secrets: inherit`. The targets scripts are the challenge's own.
+# holds the schedule (see inst/workflows/targets.yaml in the engine), passing
+# its declared secrets by name. The targets scripts are the challenge's own.
 name: target-generation
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      CHALLENGE_SECRETS:
+        description: The challenge's secrets as JSON (toJSON(secrets)); the ones named in ci$targets_secrets reach the targets scripts.
+        required: false
+      EFI_NRP_KEY:
+        description: Access key of the scratch store, unless it uses the main key.
+        required: false
+      EFI_NRP_SECRET:
+        description: Secret key of the scratch store, unless it uses the main key.
+        required: false
+      NEON_TOKEN:
+        description: NEON API token, for NEON-based targets scripts.
+        required: false
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
     inputs:
       dry_run:
         description: Read real data but write nothing to S3, publish nothing and ping no healthcheck.
@@ -61,7 +82,8 @@ jobs:
         if: ${{ needs.config.outputs.targets_secrets != '[]' }}
         env:
           SECRET_NAMES: ${{ needs.config.outputs.targets_secrets }}
-          ALL_SECRETS: ${{ toJSON(secrets) }}
+          # From a trigger that passes them by name, else (same organization, inherit) all.
+          ALL_SECRETS: ${{ secrets.CHALLENGE_SECRETS || toJSON(secrets) }}
         run: Rscript -e 'challengeci::export_secrets()'
 
       - name: Generate targets

@@ -3,7 +3,7 @@
 # challenge's own repository (catalog_config$catalog_branch).
 #
 # Reusable: a challenge repository calls it from a short trigger workflow (see
-# inst/workflows/catalog.yaml in the engine), with `secrets: inherit` and
+# inst/workflows/catalog.yaml in the engine), passing the secrets declared below by name and
 # `permissions: contents: write`. A catalog kept in a branch of the challenge's
 # own repository is pushed with the built-in token. A catalog repository of its
 # own needs the CATALOG_TOKEN secret: a token that can push to it.
@@ -11,6 +11,18 @@ name: catalog
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      CATALOG_TOKEN:
+        description: Token that can push to a catalog repository of its own.
+        required: false
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
     inputs:
       dry_run:
         description: Read real data but write nothing to S3, push nothing and ping no healthcheck.

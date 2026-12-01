@@ -25,4 +25,7 @@ jobs:
     uses: eco4cast/challenge-ci/.github/workflows/_docker.yaml@main
     with:
       dry_run: ${{ inputs.dry_run || false }}
-    secrets: inherit
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      PAT: ${{ secrets.PAT }}
