@@ -7,7 +7,7 @@
 # change. The check workflow runs on the pull request; merge it to switch.
 #
 # Reusable: a challenge repository calls it from a short trigger workflow (see
-# inst/workflows/update-engine.yaml in the engine), with `secrets: inherit`.
+# inst/workflows/update-engine.yaml in the engine), passing the secrets declared below by name.
 #
 # Needs the secret WORKFLOW_TOKEN: GitHub refuses to let the built-in
 # GITHUB_TOKEN change files under .github/workflows, and a pull request opened by
@@ -18,6 +18,12 @@ name: update-engine
 
 on:
   workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      WORKFLOW_TOKEN:
+        description: Token that can change workflow files and open pull requests in the challenge repository.
+        required: false
     inputs:
       version:
         description: >

@@ -32,6 +32,11 @@ export_secrets <- function(names = Sys.getenv("SECRET_NAMES"),
   passed <- intersect(wanted, names(available))
   for (name in passed) {
     value <- as.character(available[[name]])
+    # Hide the value in the logs, line by line: GitHub masks a secret it passed whole, but
+    # this one arrives inside a JSON bundle.
+    for (line in strsplit(value, "\n", fixed = TRUE)[[1]]) {
+      if (nzchar(line)) cat("::add-mask::", line, "\n", sep = "")
+    }
     # A multi-line value needs a delimiter that is not in it.
     repeat {
       delimiter <- paste0("EOF_", paste(sample(c(letters, 0:9), 20, TRUE), collapse = ""))

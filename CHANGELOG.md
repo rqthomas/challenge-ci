@@ -10,6 +10,14 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Replace your trigger workflows** (copy them again from `inst/workflows/`, keeping your
+  schedules): they now pass each secret by name instead of `secrets: inherit`, and the engine's
+  reusable workflows declare the secrets they read. GitHub passes inherited secrets only within
+  one organization, so a challenge in another organization than the engine got none, silently
+  (every key empty). The update-engine workflow changes only the versions, so it cannot make
+  this change; triggers that keep `secrets: inherit` still work for a challenge in the engine's
+  own organization. Each value passed to the targets scripts through `ci$targets_secrets` is
+  also masked in the logs.
 - `check_targets()` refuses targets of a day or longer that are not at 00:00 UTC: forecasts are dated
   at the start of the day, so such a target never matched (VERA's v1 `MOM_binary_sample` had a row
   per CTD cast). The `persistence_rw` and `mean` baselines average several rows on one day instead

@@ -2,8 +2,12 @@ test_that("export_secrets() passes only the named secrets, multi-line values inc
   env_file <- withr::local_tempfile()
   secrets <- jsonlite::toJSON(list(EDI_ACCESS_KEY = "abc123", OTHER = "keep-out",
                                    PEM = "line one\nline two"), auto_unbox = TRUE)
-  expect_message(passed <- export_secrets('["EDI_ACCESS_KEY","PEM"]', secrets, env_file),
-                 "EDI_ACCESS_KEY")
+  out <- capture.output(
+    expect_message(passed <- export_secrets('["EDI_ACCESS_KEY","PEM"]', secrets, env_file),
+                   "EDI_ACCESS_KEY")
+  )
+  # Each value (each line of it) is masked in the logs before it is used.
+  expect_setequal(out, c("::add-mask::abc123", "::add-mask::line one", "::add-mask::line two"))
   expect_equal(passed, c("EDI_ACCESS_KEY", "PEM"))
   lines <- readLines(env_file)
   expect_match(lines[1], "^EDI_ACCESS_KEY<<EOF_")

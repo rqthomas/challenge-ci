@@ -30,4 +30,5 @@ jobs:
     with:
       version: ${{ inputs.version || '' }}
       include_prereleases: ${{ inputs.include_prereleases || false }}
-    secrets: inherit
+    secrets:
+      WORKFLOW_TOKEN: ${{ secrets.WORKFLOW_TOKEN }}
