@@ -25,6 +25,8 @@ jobs:
 
   targets:
     needs: config
+    # No group has a targets_script: skip (a matrix with no values is an error).
+    if: ${{ needs.config.outputs.targets != '[]' }}
     name: ${{ matrix.group }}
     strategy:
       fail-fast: false

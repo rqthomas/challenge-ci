@@ -29,6 +29,8 @@ jobs:
 
   baselines:
     needs: config
+    # No group has a baseline with this schedule: skip (a matrix with no values is an error).
+    if: ${{ (inputs.schedule == 'weekly' && needs.config.outputs.baselines_weekly || needs.config.outputs.baselines_daily) != '[]' }}
     name: ${{ matrix.group }}
     strategy:
       fail-fast: false

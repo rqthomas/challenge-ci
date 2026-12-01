@@ -101,3 +101,24 @@ test_that("submissions run every four hours, in the pipeline's concurrency group
   expect_equal(sub$concurrency$group, pipe$concurrency$group)
   expect_false(sub$concurrency$`cancel-in-progress`)
 })
+
+test_that("matrix jobs are skipped, not failed, when their list is empty", {
+  # GitHub refuses a job whose matrix has no values ("Matrix vector 'group' does not
+  # contain any values"), e.g. a challenge with no weekly baselines on a Sunday.
+  dir <- workflows_dir(".github", "workflows")
+  baselines <- read_workflow(file.path(dir, "_baselines.yaml"))$jobs$baselines
+  expect_match(baselines$`if`, "baselines_weekly", fixed = TRUE)
+  expect_match(baselines$`if`, "baselines_daily", fixed = TRUE)
+  expect_match(baselines$`if`, "!= '[]'", fixed = TRUE)
+  targets <- read_workflow(file.path(dir, "_targets.yaml"))$jobs$targets
+  expect_match(targets$`if`, "outputs.targets != '[]'", fixed = TRUE)
+})
+
+test_that("the config job finds baselines listed by variable in group_vars", {
+  # The template lists its baselines under group_vars, with schedule defaulting to
+  # daily; a query that read only a group's own `baselines` list found none.
+  config <- read_workflow(file.path(workflows_dir(".github", "workflows"), "_config.yaml"))
+  script <- paste(unlist(lapply(config$jobs$read$steps, function(s) s$run)), collapse = "\n")
+  expect_match(script, ".value.group_vars", fixed = TRUE)
+  expect_match(script, '(.value.schedule // \\"daily\\")', fixed = TRUE)
+})

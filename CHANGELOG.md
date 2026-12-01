@@ -23,6 +23,12 @@ The other stores' names (`EFI_NRP_*`, `AWS_*_SUBMISSIONS`) are unchanged.
 This release is therefore a major one. Apart from the rename, every new key is
 optional and the defaults keep today's behaviour.
 
+- Fixed: the baselines workflow failed with "Matrix vector 'group' does not contain any
+  values" for a challenge that lists its baselines by variable in `group_vars` (the
+  template does): the config job read only a group's own `baselines` list. It now reads
+  them as `resolve_target_groups()` does (`schedule` defaults to `daily`). The baselines
+  and targets jobs are skipped, not failed, when no group has anything to run (for
+  example no weekly baselines on a Sunday).
 - **`challenge-tools`: the helpers of a submitting repository are a package.** New `tools/python/` holds a
   Python package with the `challenge` command (`check-forecast`, `check-model`, `cleanup`, `settings`)
   and readers for the challenge's targets (`challenge_tools.s3.read_table`), moved out of the example

@@ -48,9 +48,16 @@ jobs:
           CONFIG: ${{ vars.CHALLENGE_CONFIG || 'challenge_configuration.yaml' }}
         run: |
           set -euo pipefail
+          # The groups with a baseline of schedule $1. As in resolve_target_groups(): a
+          # group's own `baselines` list if it has one, otherwise the baselines its
+          # variables list in `group_vars` (a mapping from model_id to settings, whose
+          # `schedule` defaults to daily).
           baselines() {
             yq -o=json -I=0 "[.target_groups | to_entries | .[] |
-              select(((.value.baselines // []) | map(select(.schedule == \"$1\")) | length) > 0) |
+              select(((.value.baselines // ((.value.group_vars // {}) | to_entries |
+                  map((.value.baselines // {}) | to_entries | .[] |
+                    {\"schedule\": (.value.schedule // \"daily\")})))
+                | map(select(.schedule == \"$1\")) | length) > 0) |
               .key]" "$CONFIG"
           }
           {
