@@ -10,6 +10,9 @@ says exactly what to change.
 
 ## Unreleased
 
+- The dashboard workflow creates the `gh-pages` branch on its first publish (an orphan branch
+  with `.nojekyll`); before, it failed until the branch was made by hand. GitHub Pages must still
+  be turned on once in Settings → Pages; the run says so when it creates the branch.
 - **Replace your trigger workflows** (copy them again from `inst/workflows/`, keeping your
   schedules): they now pass each secret by name instead of `secrets: inherit`, and the engine's
   reusable workflows declare the secrets they read. GitHub passes inherited secrets only within
@@ -18,6 +21,10 @@ says exactly what to change.
   this change; triggers that keep `secrets: inherit` still work for a challenge in the engine's
   own organization. Each value passed to the targets scripts through `ci$targets_secrets` is
   also masked in the logs.
+- The secrets named in `ci$targets_secrets` reach the engine in the trigger's `CHALLENGE_SECRETS`,
+  a JSON object built from each one (see "Running a challenge" in operations.md), for example
+  `${{ format('{{"EDI_ACCESS_KEY":{0}}}', toJSON(secrets.EDI_ACCESS_KEY)) }}`. Passing all of a
+  repository's secrets (`toJSON(secrets)`, as rc.4's triggers did) is held by GitHub for approval.
 - `check_targets()` refuses targets of a day or longer that are not at 00:00 UTC: forecasts are dated
   at the start of the day, so such a target never matched (VERA's v1 `MOM_binary_sample` had a row
   per CTD cast). The `persistence_rw` and `mean` baselines average several rows on one day instead

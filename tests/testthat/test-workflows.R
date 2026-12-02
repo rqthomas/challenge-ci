@@ -79,7 +79,8 @@ test_that("the pipeline passes only inputs its stages declare, and its cron avoi
     declared <- names(triggers(called)$workflow_call$inputs)
     expect_true(all(names(j$with) %in% declared), info = job)
     # Secrets by name, not `inherit`, which reaches only the caller's own organization.
-    expect_setequal(names(j$secrets), names(triggers(called)$workflow_call$secrets))
+    expect_setequal(names(j$secrets),
+                    setdiff(names(triggers(called)$workflow_call$secrets), "CHALLENGE_SECRETS"))
   }
   cron <- triggers(wf)$schedule[[1]]$cron
   expect_length(cron, 1)
@@ -134,7 +135,7 @@ test_that("the targets workflow passes the secrets named in the config, and no f
   job <- read_workflow(file.path(dir, "_targets.yaml"))$jobs$targets
   step <- purrr::detect(job$steps, function(s) identical(s$name, "Pass the challenge's secrets"))
   expect_match(step$run, "challengeci::export_secrets()", fixed = TRUE)
-  expect_equal(step$env$ALL_SECRETS, "${{ secrets.CHALLENGE_SECRETS || toJSON(secrets) }}")
+  expect_equal(step$env$ALL_SECRETS, "${{ secrets.CHALLENGE_SECRETS }}")
   expect_null(job$env$EDI_ACCESS_KEY)
   # It runs before the scripts.
   names <- vapply(job$steps, function(s) s$name %||% "", "")
@@ -161,8 +162,30 @@ test_that("every trigger passes, by name, exactly the secrets its engine workflo
       if (is.null(j$uses)) next
       expect_false(identical(j$secrets, "inherit"), info = paste(basename(f), job))
       called <- read_workflow(file.path(engine, sub("^.*/(_[a-z0-9_-]+\\.yaml)@main$", "\\1", j$uses)))
+      # CHALLENGE_SECRETS is the challenge's own (its data keys): the templates leave it out.
       expect_setequal(names(j$secrets) %||% character(),
-                      names(triggers(called)$workflow_call$secrets) %||% character())
+                      setdiff(names(triggers(called)$workflow_call$secrets) %||% character(),
+                              "CHALLENGE_SECRETS"))
     }
   }
+})
+
+test_that("no workflow passes the whole secrets context", {
+  # toJSON(secrets) handed to another organization's workflow makes GitHub hold the run for
+  # approval (VERA's targets run, 2026-12-01); triggers build CHALLENGE_SECRETS from each secret.
+  files <- c(list.files(workflows_dir("inst", "workflows"), "[.]yaml$", full.names = TRUE),
+             list.files(workflows_dir(".github", "workflows"), "^_.*[.]yaml$", full.names = TRUE))
+  for (f in files) {
+    code <- sub("#.*$", "", readLines(f))
+    expect_false(any(grepl("toJSON(secrets)", code, fixed = TRUE)), info = basename(f))
+  }
+})
+
+test_that("the dashboard creates gh-pages on its first publish", {
+  job <- read_workflow(file.path(workflows_dir(".github", "workflows"), "_dashboard.yaml"))$jobs
+  step <- purrr::detect(unlist(lapply(job, `[[`, "steps"), recursive = FALSE),
+                        function(s) identical(s$name, "Publish to gh-pages"))
+  expect_match(step$run, "git ls-remote --exit-code --heads origin gh-pages", fixed = TRUE)
+  expect_match(step$run, "git checkout --orphan gh-pages", fixed = TRUE)
+  expect_match(step$run, "HEAD:gh-pages", fixed = TRUE)
 })

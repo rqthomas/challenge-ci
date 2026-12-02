@@ -13,7 +13,7 @@ on:
     # (`secrets: inherit` reaches only workflows of the caller's own organization).
     secrets:
       CHALLENGE_SECRETS:
-        description: The challenge's secrets as JSON (toJSON(secrets)); the ones named in ci$targets_secrets reach the targets scripts.
+        description: A JSON object of the challenge's secrets the targets scripts need (those named in ci$targets_secrets), built in the trigger from each named secret.
         required: false
       EFI_NRP_KEY:
         description: Access key of the scratch store, unless it uses the main key.
@@ -82,8 +82,7 @@ jobs:
         if: ${{ needs.config.outputs.targets_secrets != '[]' }}
         env:
           SECRET_NAMES: ${{ needs.config.outputs.targets_secrets }}
-          # From a trigger that passes them by name, else (same organization, inherit) all.
-          ALL_SECRETS: ${{ secrets.CHALLENGE_SECRETS || toJSON(secrets) }}
+          ALL_SECRETS: ${{ secrets.CHALLENGE_SECRETS }}
         run: Rscript -e 'challengeci::export_secrets()'
 
       - name: Generate targets

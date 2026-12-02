@@ -22,8 +22,17 @@ rather than using `secrets: inherit`: GitHub passes inherited secrets only to re
 workflows of the caller's own organization or enterprise, so a challenge in another
 organization than the engine (VERA's `LTREB-reservoirs` calling `eco4cast/challenge-ci`)
 would get none, without an error. A secret the repository does not have arrives empty. The
-targets trigger also passes `CHALLENGE_SECRETS: ${{ toJSON(secrets) }}`, from which the
-secrets named in `ci$targets_secrets` reach the targets scripts.
+secrets a challenge's targets scripts need (`ci$targets_secrets`) go in one more secret of the
+targets trigger (and of the pipeline's targets job), `CHALLENGE_SECRETS`, a JSON object built
+from each one:
+
+```yaml
+      CHALLENGE_SECRETS: ${{ format('{{"EDI_ACCESS_KEY":{0}}}', toJSON(secrets.EDI_ACCESS_KEY)) }}
+```
+
+(`toJSON()` quotes the value; two keys are `'{{"A":{0},"B":{1}}}'` with two arguments.) Passing
+the whole `secrets` context instead, `toJSON(secrets)`, makes GitHub hold the run for a manual
+approval when the engine is in another organization.
 
 The reusable workflow reads the challenge's config with `yq` (`_config.yaml`):
 the container image (`ci$docker_image`, default the engine's base image of

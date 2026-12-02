@@ -22,7 +22,9 @@ jobs:
     with:
       dry_run: ${{ inputs.dry_run || false }}
     secrets:
-      CHALLENGE_SECRETS: ${{ toJSON(secrets) }}
+      # The secrets named in ci$targets_secrets, as JSON built from each one (passing the whole
+      # `secrets` context to another organization's workflow needs a manual approval), e.g.:
+      # CHALLENGE_SECRETS: ${{ format('{{"EDI_ACCESS_KEY":{0}}}', toJSON(secrets.EDI_ACCESS_KEY)) }}
       EFI_NRP_KEY: ${{ secrets.EFI_NRP_KEY }}
       EFI_NRP_SECRET: ${{ secrets.EFI_NRP_SECRET }}
       NEON_TOKEN: ${{ secrets.NEON_TOKEN }}

@@ -9,8 +9,8 @@
 #' fails with its own message.
 #'
 #' @param names JSON list of the secret names (`ci$targets_secrets`).
-#' @param secrets JSON object of the repository's secrets (`toJSON(secrets)` in
-#'   the workflow).
+#' @param secrets JSON object of those secrets, `CHALLENGE_SECRETS` from the
+#'   challenge's trigger workflow.
 #' @param env_file File to append the variables to.
 #' @return The names passed, invisibly.
 #' @export
@@ -27,7 +27,10 @@ export_secrets <- function(names = Sys.getenv("SECRET_NAMES"),
   available <- jsonlite::fromJSON(if (nzchar(secrets)) secrets else "{}", simplifyVector = FALSE)
   missing <- setdiff(wanted, names(available))
   if (length(missing) > 0) {
-    cli::cli_warn("Not a secret of this repository, so not passed: {.val {missing}}.")
+    cli::cli_warn(c(
+      "Not passed: {.val {missing}}.",
+      "i" = "Not in the trigger's CHALLENGE_SECRETS, or not a secret; see ?export_secrets."
+    ))
   }
   passed <- intersect(wanted, names(available))
   for (name in passed) {

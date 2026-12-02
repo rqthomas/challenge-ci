@@ -70,14 +70,25 @@ jobs:
         run: |
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git checkout gh-pages
+          # The code's commit, to come back to (after --orphan there is no previous branch for `-`).
+          code=$(git rev-parse HEAD)
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git checkout gh-pages
+          else
+            # First publish: gh-pages is a branch of its own, with no history or code.
+            echo "::notice::Creating the gh-pages branch. Turn on GitHub Pages once: Settings -> Pages -> Deploy from a branch -> gh-pages, / (root)."
+            git checkout --orphan gh-pages
+            git rm -rf --quiet .
+            # Pages serves the files as they are (no Jekyll).
+            touch .nojekyll
+          fi
           cp -r site/* .
           rm -rf site
           git add .
           git commit -m "update pages" || echo "nothing to commit"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}"
-          # Back to the code branch, for the healthcheck step.
-          git checkout -
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:gh-pages
+          # Back to the code, for the healthcheck step.
+          git checkout --quiet "$code"
 
       - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
         with:

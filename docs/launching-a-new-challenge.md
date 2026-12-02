@@ -346,29 +346,20 @@ every clone of the code repository, and a catalog committed daily grows quickly)
 ### The dashboard (GitHub Pages)
 
 The `dashboard` workflow builds the site and pushes it to the `gh-pages` branch
-of the challenge repository; GitHub Pages then serves that branch. The workflow
-does **not** create the branch, so it must exist before the first run, and Pages
-must be told to serve it. Do these four things once. The repository must be
+of the challenge repository; GitHub Pages then serves that branch. The repository must be
 public (Pages on a private repository needs a paid GitHub plan).
 
-**1. Create the `gh-pages` branch.** From a clone of the challenge repository
-(replace `main` if your default branch has another name):
+**1. The `gh-pages` branch.** The first dashboard run creates it: a branch of its own, with
+no history or code, holding only the built site (never edit it by hand). To create it before
+then, from a clone of the challenge repository:
 
 ```sh
-git switch --orphan gh-pages          # a branch with no history or files
-touch .nojekyll                       # tells Pages to serve the files as they are
-git add .nojekyll
-git commit -m "Create gh-pages"
-git push -u origin gh-pages
-git switch main                       # back to the code
+git switch --orphan gh-pages && touch .nojekyll && git add .nojekyll
+git commit -m "Create gh-pages" && git push -u origin gh-pages && git switch main
 ```
 
-Commit or stash any uncommitted changes first: `git switch --orphan` removes the
-tracked files from your working folder until you switch back (they are not lost).
-`gh-pages` holds only the built site; never edit it by hand. (If the push is
-refused, check that you may push to the repository.)
-
-**2. Turn on GitHub Pages for it.** In the repository on github.com, open
+**2. Turn on GitHub Pages for it**, once the branch exists (after the first dashboard run,
+or after creating it as above). In the repository on github.com, open
 **Settings → Pages**. Under *Build and deployment* set **Source** to *Deploy from a
 branch*, **Branch** to `gh-pages` and the folder to `/ (root)`, and click
 **Save**. The page now shows the address of the site,

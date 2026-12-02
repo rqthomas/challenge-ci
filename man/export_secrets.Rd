@@ -13,8 +13,8 @@ export_secrets(
 \arguments{
 \item{names}{JSON list of the secret names (\code{ci$targets_secrets}).}
 
-\item{secrets}{JSON object of the repository's secrets (\code{toJSON(secrets)} in
-the workflow).}
+\item{secrets}{JSON object of those secrets, \code{CHALLENGE_SECRETS} from the
+challenge's trigger workflow.}
 
 \item{env_file}{File to append the variables to.}
 }
