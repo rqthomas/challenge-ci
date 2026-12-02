@@ -35,7 +35,7 @@ env:
 
 jobs:
   config:
-    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_config.yaml@v0.2.0-rc.4
 
   submissions:
     needs: config
@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+      - uses: rqthomas/challenge-ci/.github/actions/setup-challenge@v0.2.0-rc.4
 
       - name: Process submissions
         run: Rscript -e 'challengeci::run_stage()' submissions
@@ -67,6 +67,6 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+      - uses: rqthomas/challenge-ci/.github/actions/healthcheck@v0.2.0-rc.4
         with:
           name: submissions

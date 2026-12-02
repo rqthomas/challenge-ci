@@ -42,7 +42,7 @@ env:
 
 jobs:
   config:
-    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_config.yaml@v0.2.0-rc.4
 
   targets:
     needs: config
@@ -72,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+      - uses: rqthomas/challenge-ci/.github/actions/setup-challenge@v0.2.0-rc.4
         with:
           refresh-ca: 'true'
 
@@ -97,7 +97,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+      - uses: rqthomas/challenge-ci/.github/actions/healthcheck@v0.2.0-rc.4
         with:
           name: targets-${{ matrix.group }}
 
@@ -110,6 +110,6 @@ jobs:
       image: ${{ needs.config.outputs.image }}
     steps:
       - uses: actions/checkout@v6
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+      - uses: rqthomas/challenge-ci/.github/actions/healthcheck@v0.2.0-rc.4
         with:
           name: targets
