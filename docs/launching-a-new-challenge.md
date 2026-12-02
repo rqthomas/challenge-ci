@@ -217,7 +217,9 @@ release it:
 - **Registration.** A new challenge needs no form and no sheet. Participants register a
   public git repository with a `challenge-model.yaml` (the registration issue form and
   bot, or a row in the registry; see [operations.md](operations.md#submissions-from-git-repositories)),
-  and the models' metadata come from that file. Only a challenge that still takes
+  and the models' metadata come from that file. With the form, create the label `register-repo` in
+  the challenge repository once (`gh label create register-repo`): GitHub adds a form's label only if
+  it exists, and the registration workflow ignores issues without it. Only a challenge that still takes
   registrations through a Google Form sets `model_metadata_gsheet` (responses in a
   sheet readable by anyone with the link; only rows whose challenge answer equals
   your `project_id` are used; map differently worded questions in

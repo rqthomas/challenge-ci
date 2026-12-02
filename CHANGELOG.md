@@ -10,6 +10,12 @@ says exactly what to change.
 
 ## Unreleased
 
+- Docs: the registration issue form's label `register-repo` must exist in the challenge repository (GitHub adds a form's labels only if they exist); without it the registration workflow is skipped without a message.
+
+- Instructions page: how to split a forecast over several files when it is too large (by variable, never within one variable).
+
+- The workflows use Node 24 versions of the GitHub actions (`actions/checkout@v6`, `setup-python@v6`, `upload-artifact@v6`, `docker/login-action@v4`, `setup-buildx-action@v4`, `build-push-action@v7`), which ends the "Node.js 20 is deprecated" warning on every job. Challenge repositories get it by taking the release; their own copies of the example workflows (the example submission, the models repository) are updated too.
+
 - Dashboard: `dashboard$default_variable` (the variable the pages open on, instead of the first in the list), `dashboard$priority_variables` (listed first under "Featured") and `dashboard$menu_max_variables`. With more than 20 variables (default) the variable menu is two steps, a theme and then a variable in it, the home page's "What to forecast" lists the featured variables or one line per theme, the Data page groups the variables by theme (collapsed), and a model page with many variables uses the menu and reads each leaderboard when its variable is chosen. Adds `priority`, `default_variable` and `menu_max_variables` to `meta.json`.
 
 - The stages no longer print duckdb's "keeps downloaded extensions and secrets in a temporary directory" message (duckdb >= 2.0). The package chooses the per-session temporary directory itself when the session is non-interactive and `duckdb.home` and `DUCKDB_R_HOME` are unset.
@@ -18,7 +24,7 @@ says exactly what to change.
 
 - Docs: building your own challenge image (the Write role on the package, `packages: read` for jobs, rebuilding after an engine release).
 
-- The dashboard, catalog and pipeline triggers ask for `packages: read` as well as `contents: write`. Setting `permissions:` removes every other default, so the job could not pull a challenge's own image from ghcr.io (403). Existing challenges add the line to those three triggers.
+- The register job (`_register.yaml`) and the dashboard, catalog, pipeline and register triggers ask for `packages: read` as well as `contents: write`. Setting `permissions:` removes every other default, so the job could not pull a challenge's own image from ghcr.io (403). Existing challenges add the line to those three triggers.
 
 - Scoring works when the scratch folder is in the main bucket. `duckdb_connect()` no longer lets an anonymous secret share a scope with a credentialed one (duckdb used the anonymous one for the scratch write: "No credentials are provided").
 

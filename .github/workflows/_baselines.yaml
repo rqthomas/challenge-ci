@@ -76,7 +76,7 @@ jobs:
 
       - name: Keep the dry-run output
         if: ${{ inputs.dry_run && !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dry-run-baselines-${{ matrix.group }}
           path: dry-run/

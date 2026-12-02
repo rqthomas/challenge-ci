@@ -3,8 +3,8 @@
 # Reusable: a challenge repository calls it from a short trigger workflow that
 # runs on opened and edited issues carrying the `register-repo` label (see
 # inst/workflows/register.yaml in the engine). The caller must grant
-# `contents: write` (to add a row to the registry file) and `issues: write` (to
-# reply, label and close). No secrets are used: only the Actions token.
+# `contents: write` (to add a row to the registry file), `issues: write` (to
+# reply, label and close) and `packages: read` (to pull the challenge image). No secrets are used: only the Actions token.
 #
 # The issue text is untrusted. It reaches the job as an environment variable,
 # never inside a script, and the R code only takes a repository name from it
@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      packages: read
     container:
       image: ${{ needs.config.outputs.image }}
     env:

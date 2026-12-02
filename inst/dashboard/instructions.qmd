@@ -158,6 +158,8 @@ if (use_bucket) {
 
 `r if (use_github) "New forecast files can be added to your git repository at any time." else "Individual forecast files can be uploaded at any time."`
 The csv file can only contain one unique `model_id`. One file can hold several variables, and the same file can be used for several challenges: each keeps only the rows with its own variables, durations and sites.
+If a file would be too large (git hosts refuse files over 100 MB), spread the model's forecast over several files, one per variable or group of variables, but keep all the rows of a variable in one file: every site, position, ensemble member and date.
+For each model, reference datetime, variable and duration only the first forecast received is kept, so rows of a variable that a second file repeats are dropped, whichever file is read first. A compressed `.csv.gz` or a `.parquet` file is much smaller than a CSV.
 
 {{< include _content/instructions-submit.qmd >}}
 

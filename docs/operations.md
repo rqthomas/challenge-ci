@@ -625,9 +625,13 @@ deletes a file before the second reads it.
 **Registering by issue (optional).** Copy
 `inst/issue_forms/register-forecast-repo.yml` to `.github/ISSUE_TEMPLATE/` and
 `inst/workflows/register.yaml` to `.github/workflows/` in the challenge
-repository. The workflow runs when an issue with the `register-repo` label (the
-form adds it) is opened or edited, and uses only the Actions token (it needs
-`contents: write` and `issues: write`, which the trigger file grants). It
+repository, and **create the label `register-repo`** (Issues, Labels, New label; or
+`gh label create register-repo`). The workflow runs when an issue with that label (the
+form adds it) is opened or edited. GitHub adds a form's labels only if they already
+exist in the repository, so without the label the form's issues have none and the
+workflow is skipped without a message. It uses only the Actions token (it needs
+`contents: write` and `issues: write`, and `packages: read` to pull a challenge's own image;
+the trigger file grants them). It
 registers the repository when
 - it can be cloned anonymously, is on an allowed host, and has a valid
   `challenge-model.yaml` for this challenge, and

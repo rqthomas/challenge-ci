@@ -114,7 +114,7 @@ jobs:
 
       - name: Keep the dry-run output
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: template-dry-run
           path: template/dry-run/
