@@ -10,6 +10,8 @@ says exactly what to change.
 
 ## Unreleased
 
+- Dashboard: `dashboard$default_variable` (the variable the pages open on, instead of the first in the list), `dashboard$priority_variables` (listed first under "Featured") and `dashboard$menu_max_variables`. With more than 20 variables (default) the variable menu is two steps, a theme and then a variable in it, the home page's "What to forecast" lists the featured variables or one line per theme, the Data page groups the variables by theme (collapsed), and a model page with many variables uses the menu and reads each leaderboard when its variable is chosen. Adds `priority`, `default_variable` and `menu_max_variables` to `meta.json`.
+
 - The stages no longer print duckdb's "keeps downloaded extensions and secrets in a temporary directory" message (duckdb >= 2.0). The package chooses the per-session temporary directory itself when the session is non-interactive and `duckdb.home` and `DUCKDB_R_HOME` are unset.
 
 - The dashboard no longer fails on a variable and site with no observations or forecasts yet (a new challenge, or a site that does not measure the variable): `forecast_json()` crashed with "subscript out of bounds".

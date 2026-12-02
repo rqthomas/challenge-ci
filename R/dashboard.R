@@ -33,6 +33,15 @@
 #'   and the sentence under the home page's heading.
 #' * `skill_baseline`: a model id to measure skill against for every variable
 #'   (default: the group's climatology baseline, see [skill_baselines()]).
+#' * `default_variable`: the variable the home page, the forecast explorer and the
+#'   leaderboard open on (a variable's name or its id, e.g. `Temp_C_mean` or
+#'   `Temp_C_mean_P1D`). Default: the first of `priority_variables`, else the
+#'   first variable.
+#' * `priority_variables`: variables the menus list first, under "Featured", in
+#'   this order (names or ids).
+#' * `menu_max_variables` (20): with more variables than this, the variable menu
+#'   is two steps, a theme (or "Featured") and then a variable in it, instead of
+#'   one long list.
 #' * `min_forecasts` (5): forecast days a model needs in a leaderboard window
 #'   to be ranked.
 #' * `publish_results` (`true`): publish the outcome of each submitted file on
@@ -46,7 +55,8 @@
 dashboard_settings <- function(cfg) {
   defaults <- list(n_plot_sites = 2, leaderboard_max_horizon = 35, excluded_models = list(),
                    content_dir = file.path("challenge", "dashboard"), extra_pages = list(),
-                   min_forecasts = 5, publish_results = TRUE, settle_days = 2)
+                   min_forecasts = 5, publish_results = TRUE, settle_days = 2,
+                   menu_max_variables = 20)
   # Each setting replaces its default whole: modifyList() would merge the
   # unnamed `extra_pages` list into the empty default and lose it.
   settings <- defaults

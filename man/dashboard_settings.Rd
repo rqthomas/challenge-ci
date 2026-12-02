@@ -29,6 +29,15 @@ leaderboards.
 and the sentence under the home page's heading.
 \item \code{skill_baseline}: a model id to measure skill against for every variable
 (default: the group's climatology baseline, see \code{\link[=skill_baselines]{skill_baselines()}}).
+\item \code{default_variable}: the variable the home page, the forecast explorer and the
+leaderboard open on (a variable's name or its id, e.g. \code{Temp_C_mean} or
+\code{Temp_C_mean_P1D}). Default: the first of \code{priority_variables}, else the
+first variable.
+\item \code{priority_variables}: variables the menus list first, under "Featured", in
+this order (names or ids).
+\item \code{menu_max_variables} (20): with more variables than this, the variable menu
+is two steps, a theme (or "Featured") and then a variable in it, instead of
+one long list.
 \item \code{min_forecasts} (5): forecast days a model needs in a leaderboard window
 to be ranked.
 \item \code{publish_results} (\code{true}): publish the outcome of each submitted file on

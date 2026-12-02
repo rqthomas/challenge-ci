@@ -476,6 +476,31 @@ config_problems <- function(cfg) {
       }
     }
   }
+  menu_max <- cfg$dashboard$menu_max_variables
+  if (!is.null(menu_max) && !(is.numeric(menu_max) && length(menu_max) == 1 && !is.na(menu_max) &&
+                                menu_max >= 2 && menu_max == round(menu_max))) {
+    add("error", "dashboard$menu_max_variables", "must be a whole number, 2 or more")
+  }
+  shown <- list(default_variable = cfg$dashboard$default_variable,
+                priority_variables = cfg$dashboard$priority_variables)
+  if (length(unlist(shown)) > 0) {
+    known <- tryCatch(target_variables(cfg), error = function(e) NULL)
+    for (key in names(shown)) {
+      refs <- shown[[key]]
+      where <- paste0("dashboard$", key)
+      if (!is.null(refs) && !all(vapply(refs, rlang::is_string, logical(1)))) {
+        add("error", where, "must be variable names or ids (a list of them for priority_variables)")
+      } else if (key == "default_variable" && length(refs) > 1) {
+        add("error", where, "must be one variable")
+      } else if (!is.null(known)) {
+        unknown <- setdiff(as.character(unlist(refs)),
+                           c(known$variable, dashboard_variable_id(known$variable, known$duration)))
+        for (u in unknown) {
+          add("warning", where, paste0("`", u, "` is not a variable of the challenge"))
+        }
+      }
+    }
+  }
   ago <- cfg$dashboard$earlier_forecast_days
   if (!is.null(ago) && !(is.numeric(ago) && length(ago) == 1 && !is.na(ago) &&
                            ago >= 1 && ago <= 3650 && ago == round(ago))) {

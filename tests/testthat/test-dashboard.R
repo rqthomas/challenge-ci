@@ -407,3 +407,31 @@ test_that("one citations list is the place to give citations; the older settings
   expect_equal(errors("top", list(1)), "citations")
   expect_equal(errors("dashboard", list(NA)), "dashboard$citations")
 })
+
+test_that("the default and priority variables reach meta.json, and are checked", {
+  cfg <- dashboard_test_config()
+  vars <- dashboard_test_variables(cfg)
+  ids <- vars$id
+  meta <- function(cfg) dashboard_meta(cfg, vars, skill_baselines(cfg), list(), utc("2024-06-30"))
+  expect_null(meta(cfg)$default_variable)
+  expect_equal(meta(cfg)$menu_max_variables, 20)
+
+  # A name or an id; the priority list's order is kept, and the first is the default.
+  cfg$dashboard$priority_variables <- list(vars$variable[2], ids[1])
+  m <- meta(cfg)
+  expect_equal(m$default_variable, ids[2])
+  expect_equal(vapply(m$variables, function(v) v$priority %||% NA_integer_, integer(1))[1:2],
+               c(2L, 1L))
+  cfg$dashboard$default_variable <- ids[1]
+  expect_equal(meta(cfg)$default_variable, ids[1])
+
+  problems <- function(cfg) config_problems(cfg)
+  expect_false(any(grepl("default_variable|priority_variables", problems(cfg)$key)))
+  cfg$dashboard$default_variable <- "nope"
+  cfg$dashboard$priority_variables <- list(ids[1], "also_nope")
+  p <- problems(cfg)
+  expect_match(p$message[p$key == "dashboard$default_variable"], "not a variable")
+  expect_match(p$message[p$key == "dashboard$priority_variables"], "also_nope")
+  cfg$dashboard$menu_max_variables <- 1
+  expect_true("dashboard$menu_max_variables" %in% problems(cfg)$key)
+})

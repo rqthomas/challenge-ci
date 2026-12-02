@@ -52,12 +52,12 @@ challenge   {id, name, url, repo, tagline, contact_email, registration_form_url,
 access      {public_read, endpoint, results_published}
 stats       {n_forecasts, n_models, n_active_models, n_variables, targets_start,
              targets_end, updated}
-variables[] {id, variable, duration, group, long_name, description, label,
-             max_horizon, baseline, windows[3]}
+variables[] {id, variable, duration, group, theme, theme_title, priority, long_name,
+             description, label, max_horizon, baseline, windows[3]}
 sites[]     {site_id, site_name, latitude, longitude, groups[]}
 groups[]    {name, theme, focal_sites[], plot_sites[]}
 datasets[]  {id, name, about, format, urls[], public, columns[{name, type, text}]}
-leaderboard_max_horizon, min_forecasts, horizons
+default_variable, menu_max_variables, leaderboard_max_horizon, min_forecasts, horizons
 ```
 
 - `access.public_read` is false for a private bucket. A dataset's `public` says
@@ -68,6 +68,9 @@ leaderboard_max_horizon, min_forecasts, horizons
   the variable has none (see below). `windows` are the three leaderboard
   windows in days (7/30/90, or 90/180/365 for weekly and longer variables).
 - `plot_sites` are the sites that have a `forecasts/` file.
+- `variables[].priority` is the variable's place in `dashboard$priority_variables` (1 is first),
+  absent for the others. `default_variable` is the id the pages open on (absent: the first
+  variable). `menu_max_variables` is where the variable menu becomes two steps.
 
 ### `leaderboard/<id>.json`
 

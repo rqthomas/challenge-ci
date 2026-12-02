@@ -2,7 +2,7 @@
 // private), its columns, and the sites and variables.
 
 import { h, mount } from '../dom.js';
-import { boot, accessBanner, chips } from '../common.js';
+import { boot, accessBanner, chips, themeTitle } from '../common.js';
 import { readState, writeState } from '../state.js';
 
 export { snippet, splitUrl } from '../snippets.js';
@@ -69,9 +69,7 @@ export function init() {
           h('td', { class: 'muted' }, (s.groups || []).join(', '))))))));
     const variableTable = h('div', { class: 'card flush grow' },
       h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Variables')),
-      h('div', { class: 'table-wrap', style: 'max-height:360px;overflow-y:auto' }, h('table', { class: 'hub-table' },
-        h('tbody', null, meta.variables.map((v) => h('tr', null, h('td', null, h('code', null, v.variable)),
-          h('td', null, v.long_name || ''), h('td', { class: 'muted' }, v.duration)))))));
+      variablesBody(meta));
 
     mount(root,
       h('h1', { class: 'page-title' }, 'Data'),
@@ -86,4 +84,21 @@ export function init() {
         h('a', { href: meta.challenge.catalog_url }, 'Browse the catalog (STAC)'), '.'));
     draw();
   });
+}
+
+// The variables: one table when there are few. With many, a collapsible section per theme
+// (the featured variables first, open; the themes closed), so the card is not a hundred rows.
+function variablesBody(meta) {
+  const table = (list) => h('table', { class: 'hub-table' }, h('tbody', null, list.map((v) => h('tr', null,
+    h('td', null, h('code', null, v.variable)), h('td', null, v.long_name || ''), h('td', { class: 'muted' }, v.duration)))));
+  const scroll = (...children) => h('div', { class: 'table-wrap', style: 'max-height:360px;overflow-y:auto' }, ...children);
+  if (meta.variables.length <= (meta.menu_max_variables || 20)) return scroll(table(meta.variables));
+  const featured = meta.variables.filter((v) => v.priority).sort((a, b) => a.priority - b.priority);
+  const rest = meta.variables.filter((v) => !v.priority);
+  const themes = [...new Set(rest.map(themeTitle))];
+  const section = (title, list, open) => h('details', { open, style: 'border-top:1px solid var(--line)' },
+    h('summary', { style: 'cursor:pointer;padding:10px 24px;font-weight:500' }, `${title} (${list.length})`), table(list));
+  return scroll(
+    featured.length ? section('Featured', featured, true) : null,
+    themes.map((t) => section(t, rest.filter((v) => themeTitle(v) === t), false)));
 }

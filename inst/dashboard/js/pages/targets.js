@@ -11,7 +11,7 @@
 
 import { h, mount } from '../dom.js';
 import * as data from '../data.js';
-import { boot, chips, empty, variableLabel, positionSelect } from '../common.js';
+import { boot, chips, empty, variableLabel, positionSelect, pickVariable, defaultVariable } from '../common.js';
 import { codeBlock } from '../snippets.js';
 import { forecastChart } from '../chart.js';
 import { dayYear, integer, MS_DAY } from '../fmt.js';
@@ -41,30 +41,25 @@ export function init() {
       const group = meta.groups.find((g) => g.name === host.dataset.targetsGroup);
       const variables = meta.variables.filter((v) => v.group === host.dataset.targetsGroup);
       mount(host, variables.length
-        ? card(variables, group?.focal_sites || [])
+        ? card(variables, group?.focal_sites || [], meta, host.dataset.targetsGroup)
         : empty('This group has no variables.'));
     }
     mount(app);
   });
 }
 
-// The choice of variable: buttons for a few, a list for many.
-function variablePicker(variables, selected, onPick) {
+// The choice of variable: buttons for a few, a menu (by theme when it is long) for many.
+function variablePicker(variables, selected, onPick, meta, group) {
   if (variables.length <= MAX_BUTTONS) {
     return chips(variables.map((v) => ({ value: v.id, label: variableLabel(v) })), selected, onPick);
   }
-  return h('select', { class: 'select', 'aria-label': 'Target', onChange: (e) => onPick(e.target.value) },
-    variables.map((v) => {
-      const option = h('option', { value: v.id }, variableLabel(v));
-      if (v.id === selected) option.selected = true;
-      return option;
-    }));
+  return pickVariable(variables, selected, onPick, { id: `target-${group}`, menuMax: meta.menu_max_variables || 20 });
 }
 
 // One group: variable, site and range choices over the chart. The data of a
 // variable are fetched when it is first chosen.
-function card(variables, focal) {
-  const state = { variable: variables[0].id, site: null, position: null, range: 'all' };
+function card(variables, focal, meta, group) {
+  const state = { variable: defaultVariable(meta, variables).id, site: null, position: null, range: 'all' };
   const loaded = new Map();
   const head = h('div');
   const body = h('div');
@@ -86,7 +81,7 @@ function card(variables, focal) {
     mount(head,
       h('div', { class: 'field-label' }, variables.length > 1 ? 'Target' : 'Variable'),
       variables.length > 1
-        ? variablePicker(variables, state.variable, (id) => { state.variable = id; draw(); })
+        ? variablePicker(variables, state.variable, (id) => { state.variable = id; draw(); }, meta, group)
         : h('div', { style: 'font-weight:600;font-size:17px' }, variableLabel(variable)),
       variable.description ? h('div', { class: 'small muted', style: 'margin-top:6px' }, variable.description) : null,
       h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px 24px;margin:10px 0 4px' },

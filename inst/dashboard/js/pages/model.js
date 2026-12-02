@@ -3,7 +3,7 @@
 
 import { h, mount, safeUrl } from '../dom.js';
 import * as data from '../data.js';
-import { boot, chips, typePill, empty, findVariable, variableLabel } from '../common.js';
+import { boot, chips, typePill, empty, findVariable, variableLabel, pickVariable, defaultVariable } from '../common.js';
 import { readState, writeState } from '../state.js';
 import { rankModels } from '../board.js';
 import { trendChart } from '../chart.js';
@@ -39,19 +39,30 @@ export function init() {
       return;
     }
     const variableIds = info.variables || [];
-    const boards = Object.fromEntries(await Promise.all(variableIds.map(async (id) => [id, await data.leaderboard(id)])));
+    // A model can forecast every variable of a large challenge: its leaderboards are read as
+    // each variable is chosen, not all at the start.
+    const boards = new Map();
+    async function boardOf(id) {
+      if (!boards.has(id)) boards.set(id, await data.leaderboard(id));
+      return boards.get(id);
+    }
     const results = meta.access.results_published ? await data.results(info.model_id) : null;
-    const state = { variable: variableIds.includes(saved.variable) ? saved.variable : variableIds[0] };
+    const forecasted = meta.variables.filter((v) => variableIds.includes(v.id));
+    const first = saved.variable && variableIds.includes(saved.variable) ? saved.variable : defaultVariable(meta, forecasted)?.id;
+    const state = { variable: first };
+    let latest = 0;
     const scores = h('div');
 
-    function drawScores() {
+    async function drawScores() {
       writeState({ model: info.model_id, variable: state.variable });
+      const turn = ++latest;
       if (!state.variable) {
         mount(scores, h('div', { class: 'card' }, empty('No forecasts from this model have been scored yet.')));
         return;
       }
       const variable = findVariable(meta, state.variable);
-      const board = boards[variable.id];
+      const board = await boardOf(variable.id);
+      if (turn !== latest) return;          // another variable was chosen while this loaded
       const mid = variable.windows[1];
       const { rows, bySkill } = rankModels(board, mid, { minForecasts: meta.min_forecasts });
       const mine = rows.find((r) => r.id === info.model_id);
@@ -83,8 +94,13 @@ export function init() {
     }
 
     const chipHost = h('div', { class: 'mb' });
+    const MAX_CHIPS = 6;
     function drawChips() {
-      mount(chipHost, variableIds.length > 1 ? chips(variableIds.map((id) => ({ value: id, label: variableLabel(findVariable(meta, id)) })), state.variable, (id) => { state.variable = id; drawChips(); drawScores(); }, { round: true }) : null);
+      const pick = (id) => { state.variable = id; drawChips(); drawScores(); };
+      mount(chipHost, variableIds.length <= 1 ? null
+        : variableIds.length <= MAX_CHIPS
+          ? chips(variableIds.map((id) => ({ value: id, label: variableLabel(findVariable(meta, id)) })), state.variable, pick, { round: true })
+          : pickVariable(forecasted, state.variable, pick, { id: 'model-variable', menuMax: meta.menu_max_variables || 20 }));
     }
     drawChips();
 

@@ -3,7 +3,7 @@
 
 import { h, mount, svg, icon, ICONS } from '../dom.js';
 import * as data from '../data.js';
-import { boot, variableSelect, findVariable, chips, empty, variableLabel } from '../common.js';
+import { boot, variableSelect, findVariable, chips, empty, variableLabel, defaultVariable, themeTitle } from '../common.js';
 import { rankModels } from '../board.js';
 import { forecastChart } from '../chart.js';
 import { skill, num, integer, dayYear, ago, MS_DAY } from '../fmt.js';
@@ -11,7 +11,8 @@ import { skill, num, integer, dayYear, ago, MS_DAY } from '../fmt.js';
 export function init() {
   boot(async (root, meta) => {
     const c = meta.challenge;
-    const withPlots = meta.variables.find((v) => meta.groups.find((g) => g.name === v.group)?.plot_sites?.length) || meta.variables[0];
+    const plotted = meta.variables.filter((v) => meta.groups.find((g) => g.name === v.group)?.plot_sites?.length);
+    const withPlots = defaultVariable(meta, plotted.length ? plotted : meta.variables);
     const state = { variable: withPlots.id, site: null };
     const chartHost = h('div', { class: 'card hero-chart' });
     const boardHost = h('div', { class: 'card' });
@@ -114,9 +115,7 @@ export function init() {
           boardHost,
           h('div', { class: 'card' },
             h('h2', null, 'What to forecast'),
-            meta.variables.map((v) => h('div', { style: 'padding:10px 0;border-top:1px solid var(--line)' },
-              h('div', { style: 'font-weight:500' }, variableLabel(v)),
-              h('div', { class: 'small muted' }, `${v.theme_title ? `${v.theme_title} · ` : ''}up to ${v.max_horizon} days ahead`))),
+            forecastList(meta),
             h('a', { href: 'targets.html', style: 'display:inline-block;margin-top:10px;font-weight:500;text-decoration:none' }, 'Targets and sites →'))),
         h('div', { class: 'card' },
           h('h2', null, 'Recent activity'),
@@ -173,4 +172,24 @@ function svgIcon(path) {
 
 function stat(label, value, note) {
   return h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, label), h('div', { class: 'stat-value' }, value), h('div', { class: 'stat-note' }, note));
+}
+
+// What to forecast: every variable when there are few. With many, the featured ones, or a
+// line per theme, so the home page does not become a list of a hundred.
+function forecastList(meta) {
+  const row = (title, text) => h('div', { style: 'padding:10px 0;border-top:1px solid var(--line)' },
+    h('div', { style: 'font-weight:500' }, title), h('div', { class: 'small muted' }, text));
+  const variable = (v) => row(variableLabel(v), `${v.theme_title ? `${v.theme_title} · ` : ''}up to ${v.max_horizon} days ahead`);
+  const all = meta.variables;
+  if (all.length <= (meta.menu_max_variables || 20)) return all.map(variable);
+  const featured = all.filter((v) => v.priority).sort((a, b) => a.priority - b.priority);
+  if (featured.length) {
+    return [...featured.map(variable), h('div', { class: 'small muted', style: 'padding:10px 0;border-top:1px solid var(--line)' },
+      `and ${all.length - featured.length} more variables`)];
+  }
+  const themes = [...new Set(all.map(themeTitle))];
+  return themes.map((t) => {
+    const list = all.filter((v) => themeTitle(v) === t);
+    return row(t, `${list.length} variable${list.length === 1 ? '' : 's'}, such as ${list.slice(0, 3).map(variableLabel).join(', ')}`);
+  });
 }

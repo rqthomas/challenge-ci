@@ -604,6 +604,15 @@ dashboard_datasets <- function(cfg, variables, publish_results = TRUE) {
   })
 }
 
+# The ids of the variables a list of references names, in the list's order. A reference is a
+# variable's id (`Temp_C_mean_P1D`) or its name (`Temp_C_mean`, which stands for every duration
+# the variable has). Unknown references are left out (config_problems() reports them).
+resolve_variable_refs <- function(vars, refs) {
+  refs <- as.character(unlist(refs))
+  ids <- unlist(lapply(refs, function(r) vars$id[vars$id == r | vars$variable == r]))
+  unique(as.character(ids))
+}
+
 # Everything the pages need to know about the challenge (see
 # docs/dashboard-data.md): names, links, variables, sites, groups, datasets,
 # access and headline numbers.
@@ -619,6 +628,11 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
   vars <- dplyr::left_join(dplyr::select(vars, -dplyr::any_of("theme")), theme_of,
                            by = c("variable", "duration"))
   vars$theme_title <- themes$title[match(vars$theme, themes$theme)]
+  # Variables the menus put first, in the configured order, and the one shown first.
+  priority <- resolve_variable_refs(vars, settings$priority_variables)
+  vars$priority <- match(vars$id, priority)
+  default_id <- resolve_variable_refs(vars, settings$default_variable)[1]
+  if (is.na(default_id)) default_id <- priority[1]
   list(
     schema = dashboard_data_schema,
     updated = format_utc(now),
@@ -650,6 +664,7 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
         id = v$id, variable = v$variable, duration = v$duration, group = v$group,
         theme = if (is.na(v$theme)) NULL else v$theme,
         theme_title = if (is.na(v$theme_title)) NULL else v$theme_title,
+        priority = if (is.na(v$priority)) NULL else v$priority,
         long_name = v$long_name, description = v$description, label = v$label,
         max_horizon = v$max_horizon,
         baseline = if (is.na(v$baseline_model)) NULL else v$baseline_model,
@@ -673,6 +688,8 @@ dashboard_meta <- function(cfg, variables, baselines, stats, now, publish_result
            plot_sites = as.list(utils::head(focal, settings$n_plot_sites)))
     }) |> unname(),
     datasets = dashboard_datasets(cfg, variables, publish_results),
+    default_variable = if (is.na(default_id)) NULL else default_id,
+    menu_max_variables = settings$menu_max_variables,
     leaderboard_max_horizon = settings$leaderboard_max_horizon,
     min_forecasts = settings$min_forecasts,
     settle_days = settings$settle_days,

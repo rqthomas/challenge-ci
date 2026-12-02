@@ -287,6 +287,9 @@ These settings drive the dashboard (`?render_dashboard`). All are optional.
 | `dashboard$citations` | Older name for further entries of `citations` (below), still read, after `citations`. Prefer `citations`. | dashboard |
 | `dashboard$example_submission_repo` | A GitHub repository (`owner/name`) with a working example submission. The participation page shows how to start from it when the challenge reads GitHub repositories. |
 | `dashboard$key_request_url` | Where a participant asks for a read-only key when `public_read` is `false`: an issue form, a web form or a `mailto:` link. Defaults to a mail to `contact_email`. |
+| `dashboard$default_variable` | The variable the home page, the forecast explorer, the leaderboard and each group's targets chart open on: a variable's name (`Temp_C_mean`) or its id (`Temp_C_mean_P1D`). Without it, the first of `priority_variables`, else the first variable (not the first in the alphabet). A link with `#variable=...` still wins. |
+| `dashboard$priority_variables` | Variables that the menus list first, under **Featured**, in this order (names or ids). Also what the home page's "What to forecast" lists when there are many variables. |
+| `dashboard$menu_max_variables` | Default 20. With more variables than this, the variable menu is two steps: a theme (Featured, each theme, All variables) and then the variables in it, so a long list is never shown whole. Themes (see [Themes](#themes)) are what the first step splits by. |
 | `dashboard$n_plot_sites` | Sites per target group in forecast plots, taken from the group's `focal_sites`. Default 2. |
 | `dashboard$leaderboard_max_horizon` | Longest horizon, in days, in the leaderboards. Default 35. |
 | `dashboard$min_forecasts` | Forecast days a model needs in a leaderboard window to be ranked. Default 5. |
