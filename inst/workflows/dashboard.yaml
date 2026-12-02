@@ -19,6 +19,7 @@ concurrency:
 # Publishing pushes to the gh-pages branch.
 permissions:
   contents: write
+  packages: read
 
 jobs:
   run:

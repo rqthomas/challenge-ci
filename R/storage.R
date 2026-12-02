@@ -131,12 +131,26 @@ s3_connect <- function(cfg, store = "main", alias = store, anonymous = FALSE,
 duckdb_connect <- function(cfg, store = "main", anonymous = FALSE,
                            conn = duckdbfs::cached_connection()) {
   creds <- store_credentials(cfg, store, anonymous = anonymous)
+  bucket <- store_bucket(cfg, store)
+  # Stores in one bucket (scoring's scratch folder is in the main bucket) would have two secrets
+  # of the same scope, and duckdb may pick the anonymous one for a write. A key covers reads too,
+  # so the credentialed secret replaces an anonymous one and an anonymous one never replaces it.
+  if (!is.null(bucket)) {
+    scope <- paste0("s3://", bucket)
+    secrets <- DBI::dbGetQuery(conn, "SELECT name, scope FROM duckdb_secrets()")
+    same <- vapply(secrets$scope, function(x) scope %in% unlist(x), logical(1))
+    keyed <- secrets$name[same & secrets$name != "s3_"]
+    if (nzchar(creds$key) && any(same & secrets$name == "s3_")) {
+      DBI::dbExecute(conn, "DROP SECRET IF EXISTS s3_")
+    }
+    if (!nzchar(creds$key) && length(keyed) > 0) return(invisible(conn))
+  }
   duckdbfs::duckdb_secrets(
     key = creds$key,
     secret = creds$secret,
     endpoint = creds$endpoint,
     region = store_region(cfg, store),
-    bucket = store_bucket(cfg, store),
+    bucket = bucket,
     url_compatibility_mode = FALSE,
     conn = conn
   )

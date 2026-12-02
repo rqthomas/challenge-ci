@@ -16,6 +16,7 @@ on:
 # repository (catalog_config$catalog_branch).
 permissions:
   contents: write
+  packages: read
 
 concurrency:
   group: catalog

@@ -366,7 +366,7 @@ branch*, **Branch** to `gh-pages` and the folder to `/ (root)`, and click
 `https://<owner>.github.io/<repository>/`.
 
 **3. Allow the workflow to push.** The `dashboard` trigger workflow asks for
-`permissions: contents: write`, which is enough unless your organization limits
+`permissions: contents: write` and `packages: read` (to pull the challenge image), which is enough unless your organization limits
 what workflows may do. If a run fails with a 403 on the push, open
 **Settings → Actions → General → Workflow permissions** (in the repository, and
 in the organization's settings if the option is greyed out) and choose *Read and

@@ -10,6 +10,13 @@ says exactly what to change.
 
 ## Unreleased
 
+- The dashboard, catalog and pipeline triggers ask for `packages: read` as well as `contents: write`. Setting `permissions:` removes every other default, so the job could not pull a challenge's own image from ghcr.io (403). Existing challenges add the line to those three triggers.
+
+- Scoring works when the scratch folder is in the main bucket. `duckdb_connect()` no longer lets an anonymous secret share a scope with a credentialed one (duckdb used the anonymous one for the scratch write: "No credentials are provided").
+
+- Baselines see only the observations before their reference date. A run for a past date (a
+  backfill) used later ones: the random walk started from the newest observation, past the
+  forecast's own dates.
 - The dashboard workflow creates the `gh-pages` branch on its first publish (an orphan branch
   with `.nojekyll`); before, it failed until the branch was made by hand. GitHub Pages must still
   be turned on once in Settings → Pages; the run says so when it creates the branch.

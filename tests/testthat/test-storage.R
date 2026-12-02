@@ -148,3 +148,19 @@ test_that("with_retry(retry_if =) repeats only what it is told to, and raises th
   expect_s3_class(err, "http_503")
   expect_equal(calls, 3)
 })
+
+test_that("duckdb_connect keeps the credentialed secret when two stores share a bucket", {
+  cfg <- list(endpoint = "e.example.org", forecasts_bucket = "b1/forecasts",
+              scratch = list(endpoint = "e.example.org", bucket = "b1/tmp"),
+              credentials = list(main = list(key_env = "T_KEY", secret_env = "T_SECRET")))
+  withr::local_envvar(T_KEY = "k1", T_SECRET = "s1")
+  conn <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(conn, shutdown = TRUE))
+  scopes <- function() DBI::dbGetQuery(conn, "SELECT name FROM duckdb_secrets()")$name
+  duckdb_connect(cfg, "main", anonymous = TRUE, conn = conn)
+  expect_equal(scopes(), "s3_")
+  duckdb_connect(cfg, "scratch", conn = conn)
+  expect_equal(scopes(), "s3_k1")
+  duckdb_connect(cfg, "main", anonymous = TRUE, conn = conn)
+  expect_equal(scopes(), "s3_k1")
+})

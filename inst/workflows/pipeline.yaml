@@ -46,6 +46,7 @@ concurrency:
 # The dashboard pushes to gh-pages, and the catalog to a branch of this repository.
 permissions:
   contents: write
+  packages: read
 
 jobs:
   # Sunday's run also makes the weekly baselines.

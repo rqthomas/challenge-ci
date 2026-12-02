@@ -382,7 +382,11 @@ run_baseline <- function(baseline, targets, vars, cfg, today = Sys.Date()) {
   reference_date <- reference_date_for(duration, today)
 
   extra <- args[setdiff(names(args), c("variables", "horizon"))]
-  targets <- dplyr::filter(targets, .data$variable %in% variables)
+  # Only what was known before the reference date: a run for a past date (a backfill) must not
+  # see later observations (a random walk would start from the newest one).
+  start <- as.POSIXct(format(reference_date), tz = "UTC")
+  targets <- dplyr::filter(targets, .data$variable %in% variables,
+                           lubridate::as_datetime(.data$datetime) < start)
   # A series is a site, a variable and a position (depth, grid cell): each
   # (site, position) gets a series id the methods use as their site, and the
   # site and position are put back afterwards.

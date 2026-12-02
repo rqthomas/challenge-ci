@@ -294,3 +294,20 @@ test_that("several rows on one day are averaged before the random walk and the m
   fc <- baseline_mean(twice, ref, horizon = 3, n_members = 3)
   expect_equal(sort(unique(fc$datetime)), ref + 1:3)
 })
+
+test_that("a baseline for a past date sees only the observations before it", {
+  skip_if_not_installed("fable")
+  cfg <- test_config()
+  vars <- dplyr::filter(target_variables(cfg), variable == "oxygen")
+  targets <- daily_targets() |> dplyr::filter(variable == "oxygen")
+  ref <- as.Date("2026-11-10")
+  later <- dplyr::filter(targets, as.Date(datetime) >= ref)
+  expect_gt(nrow(later), 0)
+  # Later observations far off: if they were seen, the walk would start near 1000.
+  targets <- dplyr::mutate(targets, observation = dplyr::if_else(as.Date(datetime) >= ref, 1000,
+                                                                  observation))
+  rw <- list(model_id = "persistenceRW", method = "persistence_rw", args = list(n_members = 5))
+  fc <- run_baseline(rw, targets, vars, cfg, today = ref)
+  expect_equal(min(as.Date(fc$datetime)), ref + 1)
+  expect_lt(max(fc$prediction), 500)
+})
