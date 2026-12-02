@@ -10,6 +10,8 @@ says exactly what to change.
 
 ## Unreleased
 
+- Parallel uploads no longer fail with "Error in the HTTP2 framing layer", "bad record mac" or "Broken pipe". `remote_put_dir()` forks upload workers after listing the remote folder, and curl's shared connection pool handed every worker the parent's open connection, so several processes wrote to one TLS socket. Forked workers now use their own connections (`options(curl_interrupt = FALSE)` in the child). Those TLS errors also count as transient, so a file that still hits one is retried instead of failing the submission.
+
 - Docs: the registration issue form's label `register-repo` must exist in the challenge repository (GitHub adds a form's labels only if they exist); without it the registration workflow is skipped without a message.
 
 - Instructions page: how to split a forecast over several files when it is too large (by variable, never within one variable).

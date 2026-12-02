@@ -82,7 +82,9 @@ is_transient_s3_error <- function(e) {
   message <- conditionMessage(e)
   grepl(paste("timed out|timeout|connection (was )?(reset|refused|closed|aborted)|reset by peer",
               "could not resolve|failed to connect|recv failure|send failure|empty reply",
-              "ssl connect|ssl_connect|http2 framing|transfer closed", sep = "|"),
+              "ssl connect|ssl_connect|http2 framing|transfer closed",
+              "failed sending data|failure when receiving data|broken pipe|ssl_read|bad record mac",
+              sep = "|"),
         message, ignore.case = TRUE)
 }
 
@@ -324,9 +326,18 @@ remote_put_dir <- function(from, to) {
       NA_character_
     }, error = function(e) paste0(file, ": ", conditionMessage(e)))
   }
+  # A forked worker must not use curl's shared connection pool: it holds the parent's
+  # open connection to the store (from remote_files() above), and workers writing to
+  # that one TLS socket at once corrupt it ("Error in the HTTP2 framing layer",
+  # "bad record mac", "Broken pipe"). With curl_interrupt off, each request uses its
+  # own handle's connection. The option is set only in the forked child.
+  send_forked <- function(file) {
+    options(curl_interrupt = FALSE)
+    send(file)
+  }
   workers <- upload_workers()
   failures <- if (length(todo) > 1 && workers > 1 && .Platform$OS.type == "unix") {
-    unlist(parallel::mclapply(todo, send, mc.cores = workers))
+    unlist(parallel::mclapply(todo, send_forked, mc.cores = workers))
   } else {
     vapply(todo, send, character(1))
   }

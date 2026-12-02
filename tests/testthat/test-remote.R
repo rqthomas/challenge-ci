@@ -269,7 +269,10 @@ test_that("which S3 errors are worth another attempt", {
               list(message = "x", call = NULL, error_response = list(Code = "SlowDown"))),
     simpleError("Failed to connect to s3.us-east-005.backblazeb2.com port 443"),
     simpleError("Connection reset by peer"), simpleError("Could not resolve host: x.org"),
-    simpleError("Timeout was reached")
+    simpleError("Timeout was reached"),
+    simpleError("Failed sending data to the peer [x.org]: Send failure: Broken pipe"),
+    simpleError(paste("Failure when receiving data from the peer [x.org]: OpenSSL SSL_read:",
+                      "error:0A0003FC:SSL routines::ssl/tls alert bad record mac"))
   )
   no <- list(
     paws_http_error(403, "Access Denied"), paws_http_error(404, "NoSuchKey"),
