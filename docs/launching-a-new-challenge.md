@@ -180,6 +180,18 @@ checks). To create one:
   **Package settings**) either set the visibility to **Public** (the image holds
   nothing secret) or add the challenge repository under *Manage Actions access*.
   Do the same for your own image if you build one.
+- **Your own image** (`challenge/Dockerfile`, built by the `challenge-image` workflow):
+  - Building pushes to `ghcr.io/<owner>/<repo>`, so under *Manage Actions access* the
+    challenge repository needs the **Write** role (not Read). A build that ends in
+    `denied: permission_denied: write_package` lacks it. Also allow
+    **Settings → Actions → General → Workflow permissions → Read and write**, in the
+    organization's settings too.
+  - Jobs that run in the image need `packages: read` (the dashboard, catalog and pipeline
+    triggers ask for it next to `contents: write`; a `permissions:` block removes every
+    default, so a trigger without it gets a 403 when the image is pulled).
+  - The image holds a copy of the engine from the version it is built `FROM`. **Rebuild it
+    (run `challenge-image`) after every new or re-tagged engine release**, or the stages
+    keep running the old engine. Scoring after a fix is the usual place this shows up.
 
 ### Participants' keys
 

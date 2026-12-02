@@ -440,6 +440,21 @@ test_that("forecast and targets files have one entry per position", {
   expect_equal(names(plain), c("schema", "variable", "site_id", "obs", "sets", "updated"))
 })
 
+test_that("a variable and site with no rows at all still make a file", {
+  now <- as.POSIXct("2024-03-10", tz = "UTC")
+  v <- list(variable = "temperature", id = "temperature_P1D", duration = "P1D", max_horizon = 30)
+  ref <- as.POSIXct("2024-03-05", tz = "UTC")
+  latest <- tibble::tibble(model_id = "m", site_id = "AAAA", variable = "temperature", z = 1,
+                           z_ref = "depth_m", reference_datetime = ref, datetime = ref + 86400,
+                           mean = 1)
+  obs <- tibble::tibble(site_id = "AAAA", variable = "temperature", duration = "P1D",
+                        datetime = ref, z = 1, z_ref = "depth_m", observation = 1)
+  file <- forecast_json(v, "BBBB", latest, latest[0, ], obs, now)
+  expect_null(file$positions)
+  expect_equal(file$site_id, "BBBB")
+  expect_length(unlist(file$obs$v), 0)
+})
+
 test_that("a position with no value is labelled, and rows match missing to missing", {
   expect_equal(position_entry(tibble::tibble(z = NA_real_, z_ref = NA_character_))$key, "none")
   expect_equal(position_label(list()), "No position")

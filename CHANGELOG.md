@@ -10,6 +10,12 @@ says exactly what to change.
 
 ## Unreleased
 
+- The stages no longer print duckdb's "keeps downloaded extensions and secrets in a temporary directory" message (duckdb >= 2.0). The package chooses the per-session temporary directory itself when the session is non-interactive and `duckdb.home` and `DUCKDB_R_HOME` are unset.
+
+- The dashboard no longer fails on a variable and site with no observations or forecasts yet (a new challenge, or a site that does not measure the variable): `forecast_json()` crashed with "subscript out of bounds".
+
+- Docs: building your own challenge image (the Write role on the package, `packages: read` for jobs, rebuilding after an engine release).
+
 - The dashboard, catalog and pipeline triggers ask for `packages: read` as well as `contents: write`. Setting `permissions:` removes every other default, so the job could not pull a challenge's own image from ghcr.io (403). Existing challenges add the line to those three triggers.
 
 - Scoring works when the scratch folder is in the main bucket. `duckdb_connect()` no longer lets an anonymous secret share a scope with a credentialed one (duckdb used the anonymous one for the scratch write: "No credentials are provided").

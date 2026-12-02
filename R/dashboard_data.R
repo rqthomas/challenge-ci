@@ -307,11 +307,14 @@ forecast_json <- function(variable_row, site_id, latest, scored, observations, n
                  earlier = rows(earlier))
   positions <- unique(unlist(lapply(purrr::compact(tables), present_positions)))
   head <- list(schema = dashboard_data_schema, variable = variable_row$id, site_id = site_id)
-  if (length(positions) == 0) {
+  # Tables with the position columns but no rows for this variable and site (a pair nobody has
+  # observed or forecast yet) have no positions either.
+  found <- if (length(positions) > 0) position_rows(purrr::compact(tables), positions) else list()
+  if (length(found) == 0) {
     payload <- forecast_payload(variable_row, tables, now, earlier_days)
     return(c(head, payload, list(updated = format_utc(now))))
   }
-  entries <- purrr::map(position_rows(purrr::compact(tables), positions), function(pos) {
+  entries <- purrr::map(found, function(pos) {
     at <- purrr::map(tables, function(df) if (is.null(df)) NULL else rows_at(df, pos))
     c(position_entry(pos), forecast_payload(variable_row, at, now, earlier_days))
   })
