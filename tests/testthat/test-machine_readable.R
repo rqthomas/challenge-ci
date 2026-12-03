@@ -92,6 +92,7 @@ test_that("croissant.json describes the targets files and their columns", {
   expect_equal(croissant$`@type`, "sc:Dataset")
   expect_equal(croissant$conformsTo, "http://mlcommons.org/croissant/1.0")
   expect_match(croissant$license, "publicdomain/zero")
+  expect_equal(croissant$version, "2024.6.30")                  # a semantic version, from the update date
   files <- vapply(croissant$distribution, `[[`, "", "contentUrl")
   expect_true(any(grepl("lakes-targets.parquet$", files)))
   records <- croissant$recordSet[[1]]

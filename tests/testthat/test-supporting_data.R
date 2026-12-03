@@ -74,6 +74,18 @@ test_that("the Data page lists each supporting file with the targets' columns", 
   expect_true("z" %in% vapply(entry$columns, `[[`, character(1), "name"))
 })
 
+test_that("the GEFS datasets are described with the weather stage's columns", {
+  cfg <- supporting_config()
+  cfg$endpoint <- "store.example.org"
+  cfg$supporting_data <- list(list(name = "gefs-analysis", duration = "PT1H",
+                                   partition = "year", columns = "weather"))
+  datasets <- dashboard_datasets(cfg, tibble::tibble(group = "Lakes"))
+  entry <- purrr::keep(datasets, \(d) d$id == "supporting-gefs-analysis")[[1]]
+  names <- vapply(entry$columns, `[[`, character(1), "name")
+  expect_setequal(names, c("site_id", "latitude", "longitude", "reference_datetime", "datetime",
+                           "family", "parameter", "variable", "prediction"))
+})
+
 test_that("a partitioned dataset is written one file per partition, and read back", {
   withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
   cfg <- test_config()
@@ -107,6 +119,6 @@ test_that("partition and columns are checked in the config", {
   cfg$supporting_data <- list(list(name = "a", duration = "PT1H", partition = "month", columns = "x"))
   p <- supporting_data_problems(cfg)
   expect_true(any(grepl("partition", p)) && any(grepl("columns", p)))
-  cfg$supporting_data <- list(list(name = "a", duration = "PT1H", partition = "year", columns = "forecasts"))
+  cfg$supporting_data <- list(list(name = "a", duration = "PT1H", partition = "year", columns = "weather"))
   expect_length(supporting_data_problems(cfg), 0)
 })

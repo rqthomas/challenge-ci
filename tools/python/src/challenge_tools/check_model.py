@@ -189,10 +189,31 @@ def check_model(entry, questions):
     return errors, warnings
 
 
+class StrictLoader(yaml.SafeLoader):
+    """A safe loader that refuses a key given twice in one mapping, as the challenge does.
+
+    PyYAML keeps the last one silently; the challenge's reader refuses the file ("Duplicate map key").
+    """
+
+
+def _strict_mapping(loader, node, deep=False):
+    keys = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in keys:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"duplicate key {key!r}", key_node.start_mark)
+        keys.add(key)
+    return loader.construct_mapping(node, deep)
+
+
+StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping)
+
+
 def check_file(path, questions, challenge=None):
     """Print the problems of every model in the file; return the number of errors."""
     try:
-        parsed = yaml.safe_load(Path(path).read_text())
+        parsed = yaml.load(Path(path).read_text(), Loader=StrictLoader)
     except (OSError, yaml.YAMLError) as problem:
         print(f"ERROR  cannot read {path}: {problem}")
         return 1

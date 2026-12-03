@@ -37,6 +37,9 @@ supporting_data_url <- function(cfg, name, duration, format = c("parquet", "csv"
   if (is.null(value)) paste0(url, "/") else url
 }
 
+# The column sets the Data page can describe a supporting dataset with (`dataset_columns`).
+supporting_columns <- c("targets", "forecasts", "weather")
+
 #' Publish supporting data
 #'
 #' Writes observations that are published but not forecast (for example hourly
@@ -212,8 +215,8 @@ supporting_data_problems <- function(cfg) {
     if (is.list(e) && !is.null(e$partition) && !isTRUE(e$partition %in% supporting_partitions)) {
       problems <- c(problems, paste0(where, "`partition` must be reference_date or year"))
     }
-    if (is.list(e) && !is.null(e$columns) && !isTRUE(e$columns %in% c("targets", "forecasts"))) {
-      problems <- c(problems, paste0(where, "`columns` must be targets or forecasts"))
+    if (is.list(e) && !is.null(e$columns) && !isTRUE(e$columns %in% supporting_columns)) {
+      problems <- c(problems, paste0(where, "`columns` must be targets, forecasts or weather"))
     }
   }
   problems

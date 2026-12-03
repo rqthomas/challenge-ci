@@ -10,6 +10,13 @@ says exactly what to change.
 
 ## Unreleased
 
+- **`columns: weather`** for a `supporting_data` entry: the Data page describes the `weather` stage's
+  GEFS datasets with their own columns (`site_id, latitude, longitude, [reference_datetime,] datetime,
+  family, parameter, variable, prediction`). `columns: forecasts` listed submission columns these files
+  do not have.
+- **`challenge check-model` refuses a key given twice** in one model (or block), as the registration
+  does ("Duplicate map key"). It used to keep the last one silently, so a file passed the check and was
+  then refused.
 - **Local scoring and published results for modellers.** `score_forecast(forecast, targets, cfg)` scores a
   forecast in memory with the code the `score` stage runs (intake rules, maximum horizon, positions, then
   `score_rows()`), and `summarize_scores(scores, reference, by)` gives means and skill against a reference

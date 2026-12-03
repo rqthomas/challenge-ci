@@ -126,3 +126,15 @@ def test_the_challenges_configuration_changes_the_defaults(repo, capsys):
     out = capsys.readouterr().out
     assert code == 1 and "`lake_depth: muddy` is not one of the answers: `shallow`, `deep`" in out
     assert "challenge's configuration and the defaults" in out
+
+
+def test_duplicate_key_is_an_error(tmp_path, capsys):
+    path = tmp_path / "challenge-model.yaml"
+    path.write_text(
+        "challenge: demo\n"
+        "models:\n"
+        "  - model_id: m1\n"
+        "    assimilation_method: one\n"
+        "    assimilation_method: two\n")
+    assert check_model.check_file(path, check_model.default_questions()) == 1
+    assert "duplicate key 'assimilation_method'" in capsys.readouterr().out

@@ -252,6 +252,13 @@ forecast_json_schema <- function(cfg, meta) {
   )
 }
 
+# The date of the data as a semantic version (year.month.day), as Croissant asks for.
+croissant_version <- function(updated) {
+  day <- as.Date(substr(updated, 1, 10))
+  paste(as.integer(format(day, "%Y")), as.integer(format(day, "%m")), as.integer(format(day, "%d")),
+        sep = ".")
+}
+
 # The JSON-LD context of a Croissant 1.0 file (the standard one).
 croissant_context <- function() {
   plain <- c("column", "extract", "field", "fileProperty", "fileObject", "fileSet", "format",
@@ -328,7 +335,7 @@ croissant_json <- function(cfg, meta) {
     license = "https://creativecommons.org/publicdomain/zero/1.0/",
     isLiveDataset = TRUE,
     datePublished = if (!is.null(meta$updated)) substr(meta$updated, 1, 10),
-    version = "live",
+    version = if (!is.null(meta$updated)) croissant_version(meta$updated),
     citeAs = if (length(citations) > 0) citations[[1]],
     distribution = files,
     recordSet = record_sets

@@ -493,6 +493,19 @@ dataset_columns <- list(
     c("pub_datetime", "datetime",
       "When the forecast was published: processed (or, if the challenge chooses, committed)")
   ),
+  # The `weather` stage's GEFS supporting data (weather_long()).
+  weather = list(
+    c("site_id", "text", "Site code"),
+    c("latitude", "number", "Latitude of the GEFS grid cell used, degrees north"),
+    c("longitude", "number", "Longitude of the GEFS grid cell used, degrees east"),
+    c("reference_datetime", "datetime",
+      "When the forecast run starts, UTC (forecasts only; the analysis has none)"),
+    c("datetime", "datetime", "The hour, UTC; averages are over the hour ending here"),
+    c("family", "text", "ensemble"),
+    c("parameter", "number", "Ensemble member, 0 to 30 (0 in the analysis)"),
+    c("variable", "text", "The weather variable, with its units in the description"),
+    c("prediction", "number", "The value")
+  ),
   summaries = list(
     c("model_id", "text", "The model that made the forecast"),
     c("reference_datetime", "datetime", "When the forecast starts"),
