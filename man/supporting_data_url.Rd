@@ -9,7 +9,9 @@ supporting_data_url(
   name,
   duration,
   format = c("parquet", "csv"),
-  scheme = "https"
+  scheme = "https",
+  partition = NULL,
+  value = NULL
 )
 }
 \arguments{
@@ -23,9 +25,13 @@ digits, \verb{_} and \code{-}).}
 \item{format}{\code{"parquet"} or \code{"csv"}.}
 
 \item{scheme}{Passed to \code{\link[=bucket_uri]{bucket_uri()}}: \code{"https"} for the public address.}
+
+\item{partition, value}{For a partitioned dataset (\code{\link[=write_supporting_partitions]{write_supporting_partitions()}}): the
+partition (\code{"reference_date"} or \code{"year"}) and one partition's value. Without \code{value}, the
+dataset's folder.}
 }
 \value{
-The address of the file.
+The address of the file (or folder).
 }
 \description{
 Where a supporting data file is published

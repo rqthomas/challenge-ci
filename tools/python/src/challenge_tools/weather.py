@@ -32,6 +32,11 @@ Usage (every mode writes a CSV; --variables takes any of the names `list` prints
       before, default 3); with --max-back 0 only that run is used, and the command exits with
       status 75 ("try again later") when it is not complete.
 
+  challenge weather history|forecast ... --hourly
+      Hourly values instead of daily (see "Hourly values" below). Columns: site_id, latitude,
+      longitude (of the grid cell used), [init_date, ensemble_member,] datetime, then one column per
+      variable (plain names only).
+
 SITES is a CSV with site_id, latitude and longitude columns.
 
 Daily values: the 3-hourly (or 6-hourly) steps of each UTC day are averaged, except that a
@@ -41,6 +46,19 @@ name: temperature_2m:max, temperature_2m:min, relative_humidity_2m:min (mean, mi
 sum); the column is then named temperature_2m_max and so on. Values keep the dataset's
 units (see `list`). Note that precipitation_surface is a rate in kg m-2 s-1, which is mm per
 second: its daily mean times 86400 is the day's total in mm (summing the steps would not be).
+
+Hourly values: the 3-hourly (6-hourly after 10 days of a forecast) steps are made hourly by the
+kind of variable (its step type in `list`), as FLARE's gefs4cast stage files did:
+  instant   (temperature, humidity, pressure, wind components): interpolated linearly in time; the
+            value at a datetime is the value at that time.
+  avg       (precipitation, radiation, cloud cover): the average over the step is kept for each of its
+            hours, so totals are unchanged; the value at a datetime is the average over the hour that
+            ends then. Radiation and cloud cover are first turned into averages over each step: in
+            GEFS they are averages over the last 6 hours at 00, 06, 12 and 18 UTC and the last 3
+            hours at 03, 09, 15 and 21 UTC. Short-wave radiation is then spread over the step's hours
+            with the sun's angle at the site (zero at night), keeping the step's average.
+  min/max   (maximum_temperature_2m, minimum_temperature_2m): the step's value for each of its hours.
+Only hours with a step on each side are given.
 
 Only the grid cells you ask for are downloaded, a few megabytes. Needs Python 3.11 or newer
 (zarr 3, icechunk) and the weather extra:
@@ -136,20 +154,8 @@ class RunNotReady(Exception):
     """The GEFS run asked for is not complete in the dataset yet."""
 
 
-def forecast(sites, init_date, horizon, parsed_specs, max_back=3):
-    """Daily weather for each ensemble member, for `horizon` days after the run.
-
-    The dataset is updated once a day, at about 06:45 UTC. That update adds the first part of
-    the same day's run (about 13 days) and completes the run of the day before, so a run
-    is complete from about 06:45 UTC the next day. It is complete only when its last lead
-    time has data. With the default `max_back` a run that is not
-    complete is skipped for the one before it, up to `max_back` days earlier. With
-    `max_back=0` only the run of `init_date` is used, and RunNotReady is raised if it is
-    not complete (the caller can try again later).
-    """
-    ds = open_dataset(FORECAST)
-    parsed = parse_variables(parsed_specs, ds)
-    names = sorted({name for _, name, _ in parsed})
+def complete_run(ds, names, sites, init_date, max_back):
+    """The newest complete run on or before `init_date`, going back at most `max_back` days."""
     first = sites.iloc[0]
     for back in range(max_back + 1):
         init = init_date - pd.Timedelta(days=back)
@@ -164,6 +170,24 @@ def forecast(sites, init_date, horizon, parsed_specs, max_back=3):
         raise RunNotReady(f"No complete GEFS run found on or before {init_date.date()}.")
     print(f"Using the GEFS run initialized {init} ({back} day(s) before {init_date.date()})",
           file=sys.stderr)
+    return init
+
+
+def forecast(sites, init_date, horizon, parsed_specs, max_back=3):
+    """Daily weather for each ensemble member, for `horizon` days after the run.
+
+    The dataset is updated once a day, at about 06:45 UTC. That update adds the first part of
+    the same day's run (about 13 days) and completes the run of the day before, so a run
+    is complete from about 06:45 UTC the next day. It is complete only when its last lead
+    time has data. With the default `max_back` a run that is not
+    complete is skipped for the one before it, up to `max_back` days earlier. With
+    `max_back=0` only the run of `init_date` is used, and RunNotReady is raised if it is
+    not complete (the caller can try again later).
+    """
+    ds = open_dataset(FORECAST)
+    parsed = parse_variables(parsed_specs, ds)
+    names = sorted({name for _, name, _ in parsed})
+    init = complete_run(ds, names, sites, init_date, max_back)
 
     rows = []
     for site in sites.itertuples():
@@ -178,6 +202,156 @@ def forecast(sites, init_date, horizon, parsed_specs, max_back=3):
         table.insert(1, "init_date", init.strftime("%Y-%m-%d"))
         rows.append(table.dropna())
     columns = ["site_id", "init_date", "ensemble_member", "date"] + [c for c, _, _ in parsed]
+    return pd.concat(rows, ignore_index=True)[columns]
+
+
+# Hourly values -------------------------------------------------------------------------------
+
+SHORTWAVE = "downward_short_wave_radiation_flux_surface"
+
+
+def windowed(ds, name):
+    """True for an `avg` variable whose value is an average over the last 6 hours at 00/06/12/18
+    UTC and the last 3 hours at 03/09/15/21 UTC (GRIB style), not over the last step."""
+    return "last 6 hour period" in str(ds[name].attrs.get("comment", ""))
+
+
+def interval_means(frame, names, ds, group):
+    """Turn each `avg` variable into its average over the step ending at each row's `time`.
+
+    `frame` is sorted by `group` and `time`. Precipitation already is ("since the previous forecast
+    step"). For the GRIB-style windows, a 6-hour average at 06 UTC whose step is 3 hours (the 03 UTC
+    value covering the first half) gives the 03-06 average as 2 * v(06) - v(03). The first row of
+    each group has no step before it, so its averages are missing.
+    """
+    out = frame.copy()
+    previous_time = out.groupby(group)["time"].shift(1) if group else out["time"].shift(1)
+    out["step_hours"] = (out["time"] - previous_time).dt.total_seconds() / 3600
+    for name in names:
+        if ds[name].attrs.get("step_type") != "avg":
+            continue
+        value = out[name]
+        if windowed(ds, name):
+            previous = out.groupby(group)[name].shift(1) if group else value.shift(1)
+            window = np.where(out["time"].dt.hour % 6 == 0, 6.0, 3.0)
+            half = (window == 6) & (out["step_hours"] == 3)
+            value = np.where(half, 2 * value - previous, value)
+            value = pd.Series(value, index=out.index)
+        out[name] = value.where(out["step_hours"].notna())
+    return out
+
+
+def cos_zenith(times, latitude, longitude):
+    """Cosine of the solar zenith angle (0 when the sun is down) at UTC `times` (NOAA's approximation)."""
+    times = pd.DatetimeIndex(times)
+    day = times.day_of_year.values
+    hour = times.hour.values + times.minute.values / 60
+    gamma = 2 * np.pi / 365 * (day - 1 + (hour - 12) / 24)
+    decl = (0.006918 - 0.399912 * np.cos(gamma) + 0.070257 * np.sin(gamma) - 0.006758 * np.cos(2 * gamma)
+            + 0.000907 * np.sin(2 * gamma) - 0.002697 * np.cos(3 * gamma) + 0.00148 * np.sin(3 * gamma))
+    eqtime = 229.18 * (0.000075 + 0.001868 * np.cos(gamma) - 0.032077 * np.sin(gamma)
+                       - 0.014615 * np.cos(2 * gamma) - 0.040849 * np.sin(2 * gamma))
+    solar_minutes = hour * 60 + eqtime + 4 * longitude
+    hour_angle = np.radians(solar_minutes / 4 - 180)
+    lat = np.radians(latitude)
+    cz = np.sin(lat) * np.sin(decl) + np.cos(lat) * np.cos(decl) * np.cos(hour_angle)
+    return np.clip(cz, 0, None)
+
+
+def to_hourly(frame, names, ds, group, latitude, longitude):
+    """Hourly values from native steps (see "Hourly values" in the module's help).
+
+    `frame` has `group` columns, `time` and one column per variable, one row per step. Returns one row
+    per group and hour strictly after the group's first step and up to its last, with `datetime`.
+    """
+    steps = interval_means(frame.sort_values(group + ["time"]), names, ds, group)
+    pieces = []
+    for key, part in (steps.groupby(group) if group else [((), steps)]):
+        part = part.set_index("time")
+        hours = pd.date_range(part.index[0] + pd.Timedelta(hours=1), part.index[-1], freq="h")
+        if len(hours) == 0:
+            continue
+        out = pd.DataFrame(index=hours)
+        # The step each hour falls in: the first step time at or after the hour.
+        step_end = part.index[np.searchsorted(part.index.values, hours.values, side="left")]
+        for name in names:
+            kind = ds[name].attrs.get("step_type")
+            if kind == "instant":
+                series = part[name].dropna()
+                out[name] = np.interp(hours.values.astype("int64"), series.index.values.astype("int64"),
+                                      series.values) if len(series) > 1 else np.nan
+                # Not across a missing step: an hour is missing if either step around it is.
+                prev_ok = part[name].reindex(step_end).notna().values
+                start = part.index[np.maximum(np.searchsorted(part.index.values, hours.values, side="left") - 1, 0)]
+                out.loc[~(prev_ok & part[name].reindex(start).notna().values), name] = np.nan
+            else:
+                out[name] = part[name].reindex(step_end).values
+        if SHORTWAVE in names:
+            cz = cos_zenith(hours - pd.Timedelta(minutes=30), latitude, longitude)
+            weights = pd.Series(cz, index=hours).groupby(step_end).transform("mean").values
+            factor = np.divide(cz, weights, out=np.zeros_like(cz), where=weights > 0)
+            out[SHORTWAVE] = out[SHORTWAVE].values * factor
+        out = out.rename_axis("datetime").reset_index()
+        for column, value in zip(group, key if isinstance(key, tuple) else (key,)):
+            out.insert(0, column, value)
+        pieces.append(out)
+    return pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame()
+
+
+def plain_names(specs, ds):
+    parsed = parse_variables(specs, ds)
+    if any(column != name for column, name, _ in parsed):
+        sys.exit("--hourly takes plain variable names (no :mean, :max, ...).")
+    return [name for _, name, _ in parsed]
+
+
+def history_hourly(sites, start, end, specs):
+    """Hourly weather from `start` 00 UTC to `end` 23 UTC, from the GEFS analysis.
+
+    Columns: site_id, latitude, longitude (of the grid cell), datetime, then the variables.
+    """
+    analysis = open_dataset(ANALYSIS)
+    names = plain_names(specs, analysis)
+    rows = []
+    for site in sites.itertuples():
+        # One step before the first hour, so that every hour has a step on each side.
+        data = point(analysis[names], site).sel(
+            time=slice(start - pd.Timedelta(hours=6), end + pd.Timedelta(hours=24))).load()
+        frame = data.to_dataframe()[names].reset_index()[["time"] + names]
+        table = to_hourly(frame, names, analysis, [], float(data.latitude), float(data.longitude))
+        if table.empty:
+            continue
+        table = table[(table["datetime"] >= start) & (table["datetime"] < end + pd.Timedelta(days=1))]
+        table.insert(0, "longitude", float(data.longitude))
+        table.insert(0, "latitude", float(data.latitude))
+        table.insert(0, "site_id", site.site_id)
+        rows.append(table)
+    return pd.concat(rows, ignore_index=True)
+
+
+def forecast_hourly(sites, init_date, horizon, specs, max_back=0):
+    """Hourly forecast of each ensemble member, for the hours after the run up to `horizon` days.
+
+    Columns: site_id, latitude, longitude, init_date, ensemble_member, datetime, then the variables.
+    Raises RunNotReady like forecast().
+    """
+    ds = open_dataset(FORECAST)
+    names = plain_names(specs, ds)
+    init = complete_run(ds, names, sites, init_date, max_back)
+    rows = []
+    for site in sites.itertuples():
+        run = point(ds[names], site).sel(init_time=init).load()
+        frame = run.to_dataframe()[names].reset_index()
+        frame["time"] = init + frame["lead_time"]
+        frame = frame[["ensemble_member", "time"] + names]
+        table = to_hourly(frame, names, ds, ["ensemble_member"], float(run.latitude), float(run.longitude))
+        table = table[table["datetime"] <= init + pd.Timedelta(days=horizon)]
+        table.insert(0, "init_date", init.strftime("%Y-%m-%d"))
+        table.insert(0, "longitude", float(run.longitude))
+        table.insert(0, "latitude", float(run.latitude))
+        table.insert(0, "site_id", site.site_id)
+        rows.append(table)
+    columns = ["site_id", "latitude", "longitude", "init_date", "ensemble_member", "datetime"] + names
     return pd.concat(rows, ignore_index=True)[columns]
 
 
@@ -201,6 +375,8 @@ def main(argv=None):
     parser.add_argument("--max-back", type=int, default=3,
                         help="forecast: use an earlier run, up to this many days before --date, "
                              "if the run of --date is not complete (0: only that run)")
+    parser.add_argument("--hourly", action="store_true",
+                        help="hourly values instead of daily (history: --days days up to --date)")
     parser.add_argument("--variables", nargs="+", default=["temperature_2m"],
                         help="variable names from `list`, optionally with :mean/:min/:max/:sum")
     args = parser.parse_args(argv)
@@ -212,14 +388,22 @@ def main(argv=None):
     sites = pd.read_csv(args.sites)[["site_id", "latitude", "longitude"]]
     date = pd.Timestamp(args.date)
     if args.mode == "history":
-        result = history(sites, date, args.days, args.variables)
+        if args.hourly:
+            result = history_hourly(sites, date - pd.Timedelta(days=args.days - 1), date, args.variables)
+        else:
+            result = history(sites, date, args.days, args.variables)
     else:
         try:
-            result = forecast(sites, date, args.horizon, args.variables, args.max_back)
+            if args.hourly:
+                result = forecast_hourly(sites, date, args.horizon, args.variables, args.max_back)
+            else:
+                result = forecast(sites, date, args.horizon, args.variables, args.max_back)
         except RunNotReady as error:
             # 75 is "temporary failure, try again later" (sysexits.h); a caller (an R script) looks for it.
             print(error, file=sys.stderr)
             sys.exit(NOT_READY)
+    if args.hourly:
+        result["datetime"] = pd.to_datetime(result["datetime"]).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     result.to_csv(args.out, index=False)
     print(f"Wrote {len(result)} rows to {args.out}", file=sys.stderr)
 

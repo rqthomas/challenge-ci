@@ -1,0 +1,40 @@
+# Trigger for the engine's weather workflow (NOAA GEFS from dynamical.org as hourly supporting
+# data; the config's `weather` block). Copy into .github/workflows/ of a challenge repository; set
+# the engine version after @. The dataset is updated once a day at about 06:45 UTC, which completes
+# the previous day's run: the first run is an hour after that, the second covers a dropped or late one.
+# For a backfill, run it by hand with `from` and `to` (a few months of forecast runs per run).
+name: weather
+
+on:
+  schedule:
+    - cron: '47 7 * * *'
+    - cron: '47 11 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: read real data, write nothing (output kept as an artifact)'
+        type: boolean
+        default: false
+      from:
+        description: Backfill from this date (YYYY-MM-DD); empty for the daily update
+        type: string
+        default: ''
+      to:
+        description: Backfill to this date (empty for yesterday)
+        type: string
+        default: ''
+
+concurrency:
+  group: weather
+  cancel-in-progress: false
+
+jobs:
+  run:
+    uses: eco4cast/challenge-ci/.github/workflows/_weather.yaml@main
+    with:
+      dry_run: ${{ inputs.dry_run || false }}
+      from: ${{ inputs.from || '' }}
+      to: ${{ inputs.to || '' }}
+    secrets:
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

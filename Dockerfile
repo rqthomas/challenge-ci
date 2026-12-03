@@ -40,6 +40,15 @@ RUN --mount=type=secret,id=github_pat \
 # again, make the build fail when it does not install:
 #   R -e "stopifnot(packageVersion('arrow') == 'X.Y.Z')"
 
+# The tools' Python package (tools/python), for the `weather` stage: it reads NOAA GEFS from
+# dynamical.org (zarr, icechunk) and makes hourly values. In a virtual environment, named by PYTHON.
+COPY tools/python /tmp/challenge-tools
+RUN apt-get update && apt-get -y install --no-install-recommends python3-venv && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/tools \
+    && /opt/tools/bin/pip install --no-cache-dir "/tmp/challenge-tools[s3,parquet,weather]" \
+    && rm -rf /tmp/challenge-tools
+ENV PYTHON=/opt/tools/bin/python
+
 # The challengeci package itself (only the package files; see .dockerignore).
 COPY . /tmp/challengeci
 RUN R CMD INSTALL --no-test-load /tmp/challengeci && rm -rf /tmp/challengeci

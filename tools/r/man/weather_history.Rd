@@ -11,6 +11,7 @@ weather_history(
   date,
   days = 365,
   variables = "temperature_2m",
+  hourly = FALSE,
   python = tools_python()
 )
 
@@ -20,6 +21,7 @@ weather_forecast(
   horizon = 30,
   variables = "temperature_2m",
   max_back = 3,
+  hourly = FALSE,
   python = tools_python()
 )
 
@@ -34,6 +36,12 @@ weather_variables(python = tools_python())
 
 \item{variables}{GEFS variable names (see \code{weather_variables()}), optionally with \verb{:mean},
 \verb{:min}, \verb{:max} or \verb{:sum}.}
+
+\item{hourly}{Hourly values instead of daily: \code{datetime} (UTC) instead of \code{date}, plus the
+\code{latitude} and \code{longitude} of the grid cell used. Instant variables are interpolated in time;
+averages (precipitation, radiation, cloud cover) are averages over the hour ending at
+\code{datetime}, with short-wave radiation shaped by the sun's angle. Plain variable names only.
+See \verb{challenge weather --help}.}
 
 \item{python}{The Python to use, see \code{\link[=tools_python]{tools_python()}}.}
 

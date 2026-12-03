@@ -17,6 +17,7 @@
 #' | `baselines` | `daily` or `weekly`, then optional group names | [run_baselines()] |
 #' | `drivers-stage1-2` | | [download_gefs()], [update_stage2()] |
 #' | `drivers-stage3` | optional `rebuild` | [download_gefs()], [update_stage3()] |
+#' | `weather` | optional backfill dates `from to` | [run_weather()] |
 #' | `catalog` | optional catalog parts | [run_catalog()] |
 #' | `dashboard` | optional output folder (default `dashboard/docs`) | [render_dashboard()] |
 #' | `register` | | [run_registration()], for the issue in `ISSUE_BODY` and `ISSUE_NUMBER` |
@@ -116,6 +117,11 @@ stage_runners <- list(
     gdalcubes::gdalcubes_options(parallel = 20)
     if (!rebuild) download_gefs(cfg, "pseudo")
     update_stage3(cfg, overlap_days = if (rebuild) Inf else 3)
+  },
+  weather = function(args) {
+    cfg <- read_config()
+    if (length(args) == 0) return(run_weather(cfg))
+    run_weather(cfg, from = args[1], to = if (length(args) > 1) args[2] else NULL)
   },
   catalog = function(args) {
     cfg <- read_config()

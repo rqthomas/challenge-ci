@@ -132,19 +132,25 @@ cleanup_forecasts <- function(dry_run = TRUE, keep = 0, keep_days = 0, python = 
 #' @param horizon Forecast: days ahead.
 #' @param max_back Forecast: use an earlier run, up to this many days before `date`, if its run
 #'   is not complete (0: only that run).
+#' @param hourly Hourly values instead of daily: `datetime` (UTC) instead of `date`, plus the
+#'   `latitude` and `longitude` of the grid cell used. Instant variables are interpolated in time;
+#'   averages (precipitation, radiation, cloud cover) are averages over the hour ending at
+#'   `datetime`, with short-wave radiation shaped by the sun's angle. Plain variable names only.
+#'   See `challenge weather --help`.
 #' @inheritParams check_forecast
 #' @return A tibble.
 #' @export
 weather_history <- function(sites, date, days = 365, variables = "temperature_2m",
-                            python = tools_python()) {
-  weather("history", sites, date, python, c("--days", days), variables)
+                            hourly = FALSE, python = tools_python()) {
+  weather("history", sites, date, python, c("--days", days, if (hourly) "--hourly"), variables)
 }
 
 #' @rdname weather_history
 #' @export
 weather_forecast <- function(sites, date, horizon = 30, variables = "temperature_2m", max_back = 3,
-                             python = tools_python()) {
-  weather("forecast", sites, date, python, c("--horizon", horizon, "--max-back", max_back), variables)
+                             hourly = FALSE, python = tools_python()) {
+  weather("forecast", sites, date, python,
+          c("--horizon", horizon, "--max-back", max_back, if (hourly) "--hourly"), variables)
 }
 
 #' @rdname weather_history

@@ -1,0 +1,65 @@
+# Publish NOAA GEFS from dynamical.org as hourly supporting data (the config's `weather` block):
+# the forecast runs not published yet and the analysis brought up to date, or, with `from` and
+# `to`, a backfill. See ?run_weather.
+#
+# Reusable: a challenge repository calls it from a short trigger workflow (see
+# inst/workflows/weather.yaml in the engine), passing the secrets declared below by name.
+name: weather
+
+on:
+  workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
+    inputs:
+      dry_run:
+        description: Read real data but write nothing to S3 and ping no healthcheck.
+        type: boolean
+        default: false
+      from:
+        description: Backfill from this date (YYYY-MM-DD); empty for the daily update.
+        type: string
+        default: ''
+      to:
+        description: Backfill to this date (empty for yesterday).
+        type: string
+        default: ''
+
+env:
+  DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+  DRY_RUN_DIR: dry-run
+
+jobs:
+  config:
+    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+
+  weather:
+    needs: config
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    container:
+      image: ${{ needs.config.outputs.image }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+
+      - name: Publish the GEFS weather
+        run: Rscript -e 'challengeci::run_stage()' weather $FROM $TO
+
+      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+        if: ${{ inputs.from == '' }}
+        with:
+          name: weather

@@ -640,6 +640,15 @@ registers the repository when
   `My_Model` is refused when `my-model` is taken: two ids that look alike would be
   confused on the dashboard and in the scores.
 
+**If a registration does nothing** (the issue is created, no reply):
+
+| What you see | Cause and fix |
+|---|---|
+| No workflow run | The trigger is not on the default branch, or Actions is off. Edit the issue (the workflow runs on *opened* and *edited*, not when a label is added). |
+| A run that is *skipped* | The issue has no `register-repo` label: it must exist in the repository for the form to add it (`gh label create register-repo`). Add it, then edit the issue. |
+| A run that fails at "Initialize containers", `403` from ghcr.io | The job lacks `packages: read` (the engine's `_register.yaml` and the trigger both grant it from the release that has it; a `permissions:` block removes every default), or the image's package is private: give the repository Read under the package's *Manage Actions access*, or make it public. |
+| A 403 when committing or replying | *Settings, Actions, General, Workflow permissions* is read-only. |
+
 Then it commits a row to the registry, replies on the issue and closes it. A
 model id that already has a registration through the form, or forecasts published
 for the challenge, is not taken over automatically: the issue gets the

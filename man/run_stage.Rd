@@ -25,6 +25,7 @@ Stages and their arguments:
    \code{baselines} \tab \code{daily} or \code{weekly}, then optional group names \tab \code{\link[=run_baselines]{run_baselines()}} \cr
    \code{drivers-stage1-2} \tab  \tab \code{\link[=download_gefs]{download_gefs()}}, \code{\link[=update_stage2]{update_stage2()}} \cr
    \code{drivers-stage3} \tab optional \code{rebuild} \tab \code{\link[=download_gefs]{download_gefs()}}, \code{\link[=update_stage3]{update_stage3()}} \cr
+   \code{weather} \tab optional backfill dates \verb{from to} \tab \code{\link[=run_weather]{run_weather()}} \cr
    \code{catalog} \tab optional catalog parts \tab \code{\link[=run_catalog]{run_catalog()}} \cr
    \code{dashboard} \tab optional output folder (default \code{dashboard/docs}) \tab \code{\link[=render_dashboard]{render_dashboard()}} \cr
    \code{register} \tab  \tab \code{\link[=run_registration]{run_registration()}}, for the issue in \code{ISSUE_BODY} and \code{ISSUE_NUMBER} \cr

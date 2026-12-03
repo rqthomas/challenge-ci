@@ -73,3 +73,40 @@ test_that("the Data page lists each supporting file with the targets' columns", 
   expect_match(entry$about, "Hourly temperature profiles. Not forecast or scored")
   expect_true("z" %in% vapply(entry$columns, `[[`, character(1), "name"))
 })
+
+test_that("a partitioned dataset is written one file per partition, and read back", {
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  cfg <- test_config()
+  cfg$supporting_data_bucket <- "test-bucket/supporting"
+  fc <- tidyr::expand_grid(site_id = c("bvre", "fcre"), parameter = 0:1,
+                           reference_datetime = as.POSIXct(c("2026-12-01", "2026-12-02"), tz = "UTC"),
+                           hour = 1:3, variable = "temperature_2m") |>
+    dplyr::mutate(datetime = reference_datetime + hour * 3600, family = "ensemble", prediction = hour) |>
+    dplyr::select(-"hour")
+  files <- write_supporting_partitions(fc, cfg, "gefs-forecast", "PT1H", "reference_date")
+  expect_length(files, 2)
+  expect_match(files[1], "duration=PT1H/gefs-forecast/reference_date=2026-12-01/part-0.parquet$")
+  back <- read_supporting_partition(cfg, "gefs-forecast", "PT1H", "reference_date", "2026-12-01")
+  expect_equal(nrow(back), 12)
+  expect_equal(back$site_id[1:6], rep("bvre", 6))       # sorted by site first
+  # A partition that is neither written locally nor in the store.
+  local_mocked_bindings(remote_connect = function(...) invisible(), remote_exists = function(...) FALSE)
+  expect_null(read_supporting_partition(cfg, "gefs-forecast", "PT1H", "reference_date", "2026-12-09"))
+  expect_match(supporting_data_url(cfg, "gefs-forecast", "PT1H", partition = "reference_date"),
+               "gefs-forecast/$")
+  # By year, from datetime.
+  obs <- tibble::tibble(site_id = "fcre", variable = "temperature_2m", observation = 1:2,
+                        datetime = as.POSIXct(c("2025-12-31 23:00", "2026-01-01 00:00"), tz = "UTC"))
+  expect_length(write_supporting_partitions(obs, cfg, "gefs-analysis", "PT1H", "year"), 2)
+  expect_error(write_supporting_partitions(obs, cfg, "x", "PT1H", "reference_date"), "reference_datetime")
+})
+
+test_that("partition and columns are checked in the config", {
+  cfg <- test_config()
+  cfg$supporting_data_bucket <- "b/s"
+  cfg$supporting_data <- list(list(name = "a", duration = "PT1H", partition = "month", columns = "x"))
+  p <- supporting_data_problems(cfg)
+  expect_true(any(grepl("partition", p)) && any(grepl("columns", p)))
+  cfg$supporting_data <- list(list(name = "a", duration = "PT1H", partition = "year", columns = "forecasts"))
+  expect_length(supporting_data_problems(cfg), 0)
+})

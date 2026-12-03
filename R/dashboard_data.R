@@ -580,13 +580,25 @@ dashboard_datasets <- function(cfg, variables, publish_results = TRUE) {
   )
   # Observations published but not forecast (the config's `supporting_data`).
   for (entry in cfg[["supporting_data"]]) {
+    partition <- entry$partition
+    layout <- if (is.null(partition)) {
+      "Parquet, with a CSV copy beside it."
+    } else {
+      paste0("Parquet, one file per ", gsub("_", " ", partition), " in folders named ", partition,
+             "=<value>: open the folder as a dataset (arrow or duckdb).")
+    }
     about <- paste0(entry$description %||% "Observations published for participants.",
-                    " Not forecast or scored. Parquet, with a CSV copy beside it.")
+                    " Not forecast or scored. ", layout)
+    format <- if (is.null(partition)) {
+      paste0("Parquet file (", entry$duration, ")")
+    } else {
+      paste0("Parquet, partitioned by ", partition, " (", entry$duration, ")")
+    }
     supporting <- dataset(paste0("supporting-", entry$name),
-                          paste0("Supporting data: ", entry$name), about,
-                          paste0("Parquet file (", entry$duration, ")"),
-                          supporting_data_url(cfg, entry$name, entry$duration, "parquet"))
-    supporting$columns <- columns("targets")
+                          paste0("Supporting data: ", entry$name), about, format,
+                          supporting_data_url(cfg, entry$name, entry$duration, "parquet",
+                                              partition = partition))
+    supporting$columns <- columns(entry$columns %||% "targets")
     datasets <- c(datasets, list(supporting))
   }
   if (publish_results) {

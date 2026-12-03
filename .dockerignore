@@ -6,3 +6,6 @@
 !R
 !man
 !inst
+!tools/python
+tools/python/build
+tools/python/**/__pycache__

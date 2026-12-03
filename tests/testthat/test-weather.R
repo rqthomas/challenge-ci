@@ -1,0 +1,94 @@
+weather_cfg <- function() {
+  cfg <- test_config()
+  cfg$supporting_data_bucket <- "test-bucket/supporting"
+  cfg$weather <- list(sites = c("AAAA"), variables = c("temperature_2m", "wind_u_10m"))
+  cfg
+}
+
+fake_hourly <- function(mode, sites, date, extra, variables) {
+  if (mode == "forecast") {
+    if (as.Date(date) >= as.Date("2026-12-05")) return(NULL)     # not complete yet
+    hours <- as.POSIXct(format(date), tz = "UTC") + 3600 * 1:3
+    tidyr::expand_grid(site_id = sites$site_id, ensemble_member = 0:1, datetime = hours) |>
+      dplyr::mutate(latitude = 37.25, longitude = -79.75, init_date = format(date),
+                    temperature_2m = 10, wind_u_10m = 1)
+  } else {
+    days <- as.numeric(extra[2])
+    start <- as.POSIXct(format(as.Date(date) - days + 1), tz = "UTC")
+    hours <- seq(start, start + 86400 * days - 3600, by = "hour")
+    tidyr::expand_grid(site_id = sites$site_id, datetime = hours) |>
+      dplyr::mutate(latitude = 37.25, longitude = -79.75, temperature_2m = 5, wind_u_10m = 2)
+  }
+}
+
+test_that("the weather block is checked and has defaults", {
+  cfg <- weather_cfg()
+  expect_length(weather_problems(cfg), 0)
+  expect_equal(weather_settings(cfg)$forecast_name, "gefs-forecast")
+  expect_length(weather_settings(test_config())$variables, 9)
+  cfg$weather$sites <- NULL
+  cfg$weather$horizon <- 0
+  p <- weather_problems(cfg)
+  expect_true(any(grepl("sites", p)) && any(grepl("horizon", p)))
+})
+
+test_that("forecast runs are published one partition each, skipping published and unfinished runs", {
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  cfg <- weather_cfg()
+  local_mocked_bindings(gefs_hourly = fake_hourly, remote_connect = function(...) invisible(),
+                        remote_exists = function(...) FALSE,
+                        read_sites = function(...) tibble::tibble(site_id = c("AAAA", "BBBB"), latitude = 1, longitude = 2))
+  runs <- as.Date(c("2026-12-03", "2026-12-04", "2026-12-05"))
+  expect_message(written <- publish_gefs_forecasts(cfg, runs), "not complete")
+  expect_equal(written, runs[1:2])
+  part <- read_supporting_partition(cfg, "gefs-forecast", "PT1H", "reference_date", "2026-12-03")
+  expect_named(part, c("site_id", "latitude", "longitude", "reference_datetime", "datetime", "family",
+                       "parameter", "variable", "prediction"))
+  expect_equal(nrow(part), 1 * 2 * 3 * 2)    # site x members x hours x variables
+  expect_equal(unique(part$family), "ensemble")
+  # Published runs are not made again.
+  expect_length(publish_gefs_forecasts(cfg, runs[1:2]), 0)
+})
+
+test_that("the analysis is merged into its year, overlap rows replaced, and checked for gaps", {
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  cfg <- weather_cfg()
+  local_mocked_bindings(gefs_hourly = fake_hourly, remote_connect = function(...) invisible(),
+                        remote_exists = function(...) FALSE,
+                        read_sites = function(...) tibble::tibble(site_id = "AAAA", latitude = 1, longitude = 2))
+  publish_gefs_analysis(cfg, from = as.Date("2025-12-30"), to = as.Date("2026-01-02"))
+  y25 <- read_supporting_partition(cfg, "gefs-analysis", "PT1H", "year", 2025)
+  y26 <- read_supporting_partition(cfg, "gefs-analysis", "PT1H", "year", 2026)
+  expect_equal(nrow(y25), 2 * 24 * 2)       # 30 and 31 December
+  expect_equal(nrow(y26), 2 * 24 * 2)
+  expect_equal(unique(y26$parameter), 0L)
+  expect_false("reference_datetime" %in% names(y26))
+  # Rebuilding the same days replaces rows instead of adding to them.
+  publish_gefs_analysis(cfg, from = as.Date("2026-01-01"), to = as.Date("2026-01-02"))
+  expect_equal(nrow(read_supporting_partition(cfg, "gefs-analysis", "PT1H", "year", 2026)), 96)
+  # A gap is an error.
+  rows <- y26[!(y26$datetime == as.POSIXct("2026-01-01 05:00", tz = "UTC")), ]
+  expect_length(analysis_gaps(rows), 2)
+})
+
+test_that("the daily analysis update reads the year back and continues it", {
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  cfg <- weather_cfg()
+  cfg$weather$overlap_days <- 2
+  calls <- list()
+  record <- function(mode, sites, date, extra, variables) {
+    calls[[length(calls) + 1]] <<- list(date = as.Date(date), days = as.numeric(extra[2]))
+    fake_hourly(mode, sites, date, extra, variables)
+  }
+  local_mocked_bindings(gefs_hourly = record, remote_connect = function(...) invisible(),
+                        remote_exists = function(...) FALSE,
+                        read_sites = function(...) tibble::tibble(site_id = "AAAA", latitude = 1, longitude = 2))
+  local_mocked_bindings(Sys.Date = function() as.Date("2026-03-10"), .package = "base")
+  publish_gefs_analysis(cfg)                      # nothing yet: from 1 January (less the overlap)
+  publish_gefs_analysis(cfg)                      # again: from the last day less the overlap
+  expect_equal(calls[[2]]$date, as.Date("2026-03-09"))
+  expect_equal(calls[[2]]$days, 3)                # 7, 8 and 9 March
+  y <- read_supporting_partition(cfg, "gefs-analysis", "PT1H", "year", 2026)
+  expect_equal(max(y$datetime), as.POSIXct("2026-03-09 23:00", tz = "UTC"))
+  expect_length(analysis_gaps(y), 0)
+})

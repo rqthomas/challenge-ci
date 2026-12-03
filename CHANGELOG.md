@@ -10,6 +10,10 @@ says exactly what to change.
 
 ## Unreleased
 
+- New `weather` stage (`_weather.yaml`, trigger `inst/workflows/weather.yaml`): NOAA GEFS from dynamical.org at the sites in the config's new `weather` block, published hourly as two partitioned supporting datasets in the EFI long format: `gefs-forecast` (each 00 UTC run of the 35-day forecast, 31 members, partitioned by `reference_date`) and `gefs-analysis` (partitioned by `year`, updated daily with a 7-day overlap). It catches up missing runs and backfills with `from`/`to`. The engine image now includes the tools' Python package (`PYTHON=/opt/tools/bin/python`).
+- Supporting data can be partitioned: `write_supporting_partitions()` and `read_supporting_partition()`, and `partition` and `columns` keys in `supporting_data` entries (the Data page shows the folder and how to open it).
+- Tools: `challenge weather history|forecast --hourly` (and `hourly = TRUE` in R) give hourly values made from the native 3-/6-hourly steps: instant variables interpolated, averages kept over their step (radiation and cloud cover first turned from GEFS's alternating 3-/6-hour windows into step averages), short-wave shaped by the sun's angle. The daily values of radiation and cloud cover still average the windows as given; see the module's help.
+
 - Parallel uploads no longer fail with "Error in the HTTP2 framing layer", "bad record mac" or "Broken pipe". `remote_put_dir()` forks upload workers after listing the remote folder, and curl's shared connection pool handed every worker the parent's open connection, so several processes wrote to one TLS socket. Forked workers now use their own connections (`options(curl_interrupt = FALSE)` in the child). Those TLS errors also count as transient, so a file that still hits one is retried instead of failing the submission.
 
 - Docs: the registration issue form's label `register-repo` must exist in the challenge repository (GitHub adds a form's labels only if they exist); without it the registration workflow is skipped without a message.

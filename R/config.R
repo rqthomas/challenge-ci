@@ -593,6 +593,7 @@ config_problems <- function(cfg) {
   }
 
   for (message in supporting_data_problems(cfg)) add("error", "supporting_data", message)
+  for (message in weather_problems(cfg)) add("error", "weather", message)
 
   # Position columns, their rules, grids and refused columns (positions.R).
   position <- position_problems(cfg)
