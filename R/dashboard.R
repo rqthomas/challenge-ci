@@ -324,6 +324,7 @@ write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, regist
   publish <- isTRUE(settings$publish_results)
   meta <- dashboard_meta(cfg, variables, baselines, stats, now, publish)
   write_dashboard_json(meta, file.path(out_dir, "meta.json"))
+  write_machine_readable(cfg, meta, out_dir)
   invisible(out_dir)
 }
 

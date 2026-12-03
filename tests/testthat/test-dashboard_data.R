@@ -273,6 +273,8 @@ test_that("write_dashboard_data writes every file of the contract", {
     variables = dashboard_test_variables(cfg))
   files <- list.files(out, recursive = TRUE)
   expect_true("model_questions.json" %in% files)
+  # The machine-readable descriptions are staged with the rest.
+  expect_true(all(c("task.json", "forecast.schema.json", "croissant.json") %in% files))
   expect_true("model_type" %in% vapply(
     jsonlite::read_json(file.path(out, "model_questions.json"))$questions, `[[`, "", "key"))
   expect_true(all(c("meta.json", "models.json", "activity.json", "leaderboard/temperature_P1D.json",
