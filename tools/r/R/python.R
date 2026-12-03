@@ -186,3 +186,90 @@ weather <- function(mode, sites, date, python, extra, variables) {
   }
   readr::read_csv(out, show_col_types = FALSE, progress = FALSE)
 }
+
+#' Score a forecast against the challenge's targets
+#'
+#' Runs `challenge score`: each forecast row with an observation gets its CRPS and log score, from
+#' the same formulas as the challenge's scoring (the numbers match the leaderboard's). A summary by
+#' variable and model is printed, with skill against `reference` (a model's `model_id`; give its
+#' forecast file as well) when you name one. The families `sample`/`ensemble`, `normal`,
+#' `lognormal`, `uniform`, `logistic`, `exponential` and `bernoulli` are supported.
+#'
+#' @param files The forecast files (`.csv`, `.csv.gz` or `.parquet`).
+#' @param targets The targets, an address or a path. Default: the challenge's, see [challenge_url()].
+#' @param reference The `model_id` skill is measured against.
+#' @param by_horizon Summarise by horizon (days) as well.
+#' @inheritParams check_forecast
+#' @return A tibble with one row per scored forecast row: the identifying columns, `observation`,
+#'   `crps` and `logs`.
+#' @export
+score_forecast <- function(files, targets = NULL, reference = NULL, by_horizon = FALSE,
+                           python = tools_python()) {
+  out <- tempfile(fileext = ".csv")
+  on.exit(unlink(out), add = TRUE)
+  args <- c("score", shQuote(files), if (!is.null(targets)) c("--targets", shQuote(targets)),
+            if (!is.null(reference)) c("--reference", shQuote(reference)),
+            if (by_horizon) "--by-horizon", "--out", shQuote(out))
+  status <- run_challenge(args, python)
+  if (status != 0L || !file.exists(out)) {
+    stop("`challenge score` failed (status ", status, "): see the messages above.", call. = FALSE)
+  }
+  readr::read_csv(out, show_col_types = FALSE, progress = FALSE)
+}
+
+#' Read the published forecasts or scores of every model
+#'
+#' Runs `challenge read-results`: the challenge's published forecasts or scores, filtered before
+#' they are downloaded (a model's scores for one variable are a small download, not the archive).
+#' A public store is read anonymously; with `S3_KEY` and `S3_SECRET` set, with the key. Needs
+#' pyarrow in the Python that has challenge-tools (`install_tools()`) and the nanoparquet package.
+#'
+#' @param project_id,duration,variable,model_id,site_id Keep these values (one or several).
+#' @param start,end The first and last reference date (inclusive).
+#' @param columns Keep only these columns (forecasts are large: ask for what you use).
+#' @param url The dataset's address or folder. Default: the challenge's, see [challenge_url()].
+#' @inheritParams check_forecast
+#' @return A tibble. Forecasts have one row per parameter (a sample member, or a distribution's
+#'   `mu` and `sigma`) as submitted; scores have one row per scored forecast row.
+#' @export
+read_forecasts <- function(project_id = NULL, duration = NULL, variable = NULL, model_id = NULL,
+                           site_id = NULL, start = NULL, end = NULL, columns = NULL, url = NULL,
+                           python = tools_python()) {
+  read_results("forecasts", python, url, project_id, duration, variable, model_id, site_id,
+               start, end, columns)
+}
+
+#' @rdname read_forecasts
+#' @export
+read_scores <- function(project_id = NULL, duration = NULL, variable = NULL, model_id = NULL,
+                        site_id = NULL, start = NULL, end = NULL, columns = NULL, url = NULL,
+                        python = tools_python()) {
+  read_results("scores", python, url, project_id, duration, variable, model_id, site_id,
+               start, end, columns)
+}
+
+read_results <- function(kind, python, url, project_id, duration, variable, model_id, site_id,
+                         start, end, columns) {
+  if (!requireNamespace("nanoparquet", quietly = TRUE)) {
+    stop("Reading results needs the nanoparquet package: install.packages(\"nanoparquet\").",
+         call. = FALSE)
+  }
+  repeated <- function(flag, values) {
+    unlist(lapply(values, function(v) c(flag, shQuote(v))))
+  }
+  out <- tempfile(fileext = ".parquet")
+  on.exit(unlink(out), add = TRUE)
+  args <- c("read-results", kind, if (!is.null(url)) c("--url", shQuote(url)),
+            repeated("--project-id", project_id), repeated("--duration", duration),
+            repeated("--variable", variable), repeated("--model-id", model_id),
+            repeated("--site-id", site_id),
+            if (!is.null(start)) c("--start", shQuote(format(start))),
+            if (!is.null(end)) c("--end", shQuote(format(end))),
+            if (!is.null(columns)) c("--columns", shQuote(columns)), "--out", shQuote(out))
+  status <- run_challenge(args, python)
+  if (status != 0L || !file.exists(out)) {
+    stop("`challenge read-results` failed (status ", status, "): see the messages above.",
+         call. = FALSE)
+  }
+  tibble::as_tibble(nanoparquet::read_parquet(out))
+}

@@ -15,8 +15,10 @@ package, run for you (`challenge check-forecast`, ...), so there is one copy of 
 
 | Function | What it does |
 |---|---|
-| `challenge_settings()`, `challenge_url("targets_url")` | read `challenge.yaml` and find the challenge's addresses (targets, sites, results), from the environment, `challenge.yaml` or the challenge's configuration |
+| `challenge_settings()`, `challenge_url("targets_url")` | read `challenge.yaml` and find the challenge's addresses (targets, sites, results, the published forecasts and scores), from the environment, `challenge.yaml` or the challenge's configuration |
 | `read_targets()` | the challenge's targets as a tibble: parquet or CSV, a public URL or a private bucket (`S3_KEY`, `S3_SECRET`) |
+| `score_forecast(file)` | score a forecast against the targets with the challenge's own formulas (CRPS and log score; skill against a `reference` model) |
+| `read_scores()`, `read_forecasts()` | every model's published scores or forecasts, filtered (model, variable, site, dates, columns) before download |
 | `check_forecast(file)`, `check_model()` | check a forecast file or the model description before you push |
 | `cleanup_forecasts(dry_run = TRUE)` | delete forecast files the challenge has processed |
 | `weather_history()`, `weather_forecast()` | NOAA GEFS weather at your sites (dynamical.org); `weather_forecast()` signals `challengetools_not_ready` while the run is incomplete |

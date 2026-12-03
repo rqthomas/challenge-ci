@@ -417,7 +417,9 @@ position_label <- function(given) {
 # The registration answers worth showing on a model's page.
 model_answer_columns <- c("dynamic", "ic_uncertainty", "has_parameters", "parameter_uncertainty",
                           "assimilation", "uses_drivers", "driver_uncertainty",
-                          "process_uncertainty", "obs_uncertainty", "structural_uncertainty")
+                          "process_uncertainty", "obs_uncertainty", "structural_uncertainty",
+                          "training_period", "inputs", "trained_on_forecast_sites",
+                          "pretrained_model", "weights_url", "uses_other_forecasts")
 
 # The file of one model (see docs/dashboard-data.md): its registration, and the
 # variables it has scores for.

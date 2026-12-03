@@ -9,6 +9,7 @@ project:
   resources:
     - js/**
     - data/**
+    - llms.txt
 
 # The site title, URL and repository come from the challenge: render_dashboard()
 # writes them to _challenge.yml, together with the header and footer.

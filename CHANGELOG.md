@@ -10,6 +10,31 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Local scoring and published results for modellers.** `score_forecast(forecast, targets, cfg)` scores a
+  forecast in memory with the code the `score` stage runs (intake rules, maximum horizon, positions, then
+  `score_rows()`), and `summarize_scores(scores, reference, by)` gives means and skill against a reference
+  model with the leaderboard's formula. The submitting tools gain `challenge score FILE [--targets URL]
+  [--reference MODEL_ID] [--by-horizon] [--out FILE]` (pure NumPy: sample/ensemble, normal, lognormal,
+  uniform, logistic, exponential and bernoulli; matches score4cast to 1e-9 on the shared cases in
+  `tools/fixtures/score_cases.yaml`, and reproduced published NEON scores to 1e-14) and
+  `challenge read-results forecasts|scores` (also `challenge_tools.results.read_forecasts()` and
+  `read_scores()`, and R's `read_forecasts()`, `read_scores()` and `score_forecast()`): the published
+  datasets filtered by project, duration, variable, model, site and reference dates before download. New
+  addresses `forecasts_url` and `scores_url` (`settings.url()`, `challenge_url()`), found from
+  `forecasts_bucket` and `scores_bucket`.
+- **ML model questions.** Six optional, non-strict questions in the default model description:
+  `training_period`, `inputs`, `trained_on_forecast_sites`, `pretrained_model`, `weights_url` and
+  `uses_other_forecasts`. They are accepted in `challenge-model.yaml`, shown on the model page, listed on the
+  Instructions page and checked by `challenge check-model`. A challenge that words its registration form
+  differently can set their text in `catalog_config$registration_columns`.
+- **Machine-readable description of the challenge.** The dashboard build writes `data/task.json` (variables,
+  horizons, sites, format, deadline, data addresses, scoring, tools), `data/forecast.schema.json` (a JSON
+  Schema for one forecast row, from the configuration), `data/croissant.json` (Croissant 1.0 metadata for the
+  targets, validated with `mlcroissant`) and `llms.txt` at the site root. New `task_json()`,
+  `forecast_json_schema()`, `croissant_json()`, `llms_txt()`, `write_machine_readable()` and
+  `forecast_families()`. Nothing to change in a challenge.
+
+- `weather`: short gaps in the GEFS analysis (the dataset has some, e.g. no radiation or cloud cover at 03 and 06 UTC on three days of 2019) are filled by interpolating in time, up to the new `weather$fill_gap_hours` (default 12), and logged; longer gaps still fail. A variable the analysis lacks for a whole year (relative humidity before 2020) is left out with a warning instead of silently. Merging into a published year drops rows whose variable is no longer published under that name (files written before the renaming are cleaned up when their year is run again).
 - `weather` files use FLARE's gefs4cast variable names and units (CF names; `air_temperature` in K, `relative_humidity` and the new `cloud_area_fraction` 0-1), so code written for the gefs4cast stage files reads them, but with the wind components the right way round (gefs4cast's stage files, and the engine's own NEON stage 2, label the northward wind `eastward_wind` and the reverse). The forecast now starts at hour 0 (841 hours a run, like stage 2), and `parameter` is a double as there. Tools: `--with-start` (`with_start = TRUE` in R) for the hourly forecast; cloud cover and radiation converted from GEFS's 6-hour windows are kept within their range (they overshot by a few percent).
 - `weather` backfills run in parallel chunks: the workflow splits `from`–`to` into jobs of `chunk_months` months of forecast runs (default 6, 4 at a time) plus one analysis job, so a backfill of the whole archive stays inside GitHub's 6-hour job limit. New `kind` input (and `run_weather(kind =)`, stage `weather [forecast|analysis] [from to]`) runs one product. Triggers: copy the new `kind` and `chunk_months` inputs from `inst/workflows/weather.yaml`.
 - New `weather` stage (`_weather.yaml`, trigger `inst/workflows/weather.yaml`): NOAA GEFS from dynamical.org at the sites in the config's new `weather` block, published hourly as two partitioned supporting datasets in the EFI long format: `gefs-forecast` (each 00 UTC run of the 35-day forecast, 31 members, partitioned by `reference_date`) and `gefs-analysis` (partitioned by `year`, updated daily with a 7-day overlap). It catches up missing runs and backfills with `from`/`to`. The engine image now includes the tools' Python package (`PYTHON=/opt/tools/bin/python`).

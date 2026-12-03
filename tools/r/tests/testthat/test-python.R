@@ -64,3 +64,48 @@ test_that("submit_forecast() runs challenge submit with the challenge and dry ru
   failing <- fake_python(1)
   expect_false(submit_forecast("f.csv", python = failing$python))
 })
+
+# A stand-in Python that writes `text` to the file named after --out and records its arguments.
+fake_python_out <- function(text, status = 0, env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  script <- file.path(dir, "fakepython")
+  log <- file.path(dir, "args.txt")
+  writeLines(c(
+    "#!/bin/sh",
+    'if [ "$1" = "-c" ]; then exit 0; fi',
+    sprintf('echo "$@" > %s', shQuote(log)),
+    'for a in "$@"; do if [ "$prev" = "--out" ]; then out="$a"; fi; prev="$a"; done',
+    sprintf('printf %%s %s > "$out"', shQuote(text)),
+    sprintf("exit %d", status)), script)
+  Sys.chmod(script, "755")
+  list(python = script, args = function() readLines(log))
+}
+
+test_that("scoring runs the Python command and reads the scores back", {
+  fake <- fake_python_out("model_id,crps,logs\nm,0.5,1.2\n")
+  scores <- score_forecast(c("a.csv", "b.csv"), targets = "t.csv", reference = "clim",
+                           by_horizon = TRUE, python = fake$python)
+  expect_equal(scores$crps, 0.5)
+  expect_match(fake$args(), "-m challenge_tools score a.csv b.csv --targets t.csv --reference clim --by-horizon --out ",
+               fixed = TRUE)
+  expect_error(score_forecast("a.csv", python = fake_python_out("x", status = 1)$python), "failed")
+})
+
+test_that("published results are asked for with the filters and read from parquet", {
+  skip_if_not_installed("nanoparquet")
+  dir <- withr::local_tempdir()
+  nanoparquet::write_parquet(data.frame(model_id = "m", crps = 0.5), file.path(dir, "r.parquet"))
+  fake <- fake_python(0)
+  # The stand-in writes nothing: a missing file is an error.
+  expect_error(read_scores(variable = "temperature", python = fake$python), "failed")
+  expect_match(fake$args(), "read-results scores --variable temperature", fixed = TRUE)
+  expect_match(fake$args(), "--out ", fixed = TRUE)
+  # With a stand-in that copies a parquet file to --out, the rows come back.
+  script <- file.path(dir, "copypython")
+  writeLines(c("#!/bin/sh", 'if [ "$1" = "-c" ]; then exit 0; fi',
+               'for a in "$@"; do if [ "$prev" = "--out" ]; then out="$a"; fi; prev="$a"; done',
+               sprintf('cp %s "$out"', shQuote(file.path(dir, "r.parquet")))), script)
+  Sys.chmod(script, "755")
+  scores <- read_forecasts(model_id = c("a", "b"), start = as.Date("2026-01-01"), python = script)
+  expect_equal(scores$crps, 0.5)
+})

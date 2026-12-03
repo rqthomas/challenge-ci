@@ -4,10 +4,13 @@
 \alias{challenge_url}
 \title{An address the challenge publishes}
 \usage{
-challenge_url(name = c("targets_url", "sites_url", "results_url"), path = NULL)
+challenge_url(
+  name = c("targets_url", "sites_url", "results_url", "forecasts_url", "scores_url"),
+  path = NULL
+)
 }
 \arguments{
-\item{name}{\code{"targets_url"}, \code{"sites_url"} or \code{"results_url"}.}
+\item{name}{\code{"targets_url"}, \code{"sites_url"}, \code{"results_url"}, \code{"forecasts_url"} or \code{"scores_url"}.}
 
 \item{path}{The settings file, see \code{\link[=challenge_settings]{challenge_settings()}}.}
 }
@@ -24,6 +27,8 @@ each file. From the environment (\code{TARGETS_URL}, \code{SITES_URL}, \code{RES
 \item \code{targets_url}: the group's \code{targets_parquet_file}, else its \code{targets_file}, else the file the
 engine names from the challenge: \verb{https://<endpoint>/<targets_bucket>/project_id=<id>/duration=<D>/<theme>-targets.parquet};
 \item \code{sites_url}: \code{sites$metadata_url}, written relative to the configuration file's folder;
-\item \code{results_url}: \verb{https://<endpoint>/<forecasts_bucket>/submission_results}.
+\item \code{results_url}: \verb{https://<endpoint>/<forecasts_bucket>/submission_results};
+\item \code{forecasts_url} and \code{scores_url}: the bundled parquet datasets of every model's forecasts and
+scores, \verb{https://<endpoint>/<forecasts_bucket or scores_bucket>/bundled-parquet} (see \code{\link[=read_forecasts]{read_forecasts()}}).
 }
 }

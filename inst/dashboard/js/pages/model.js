@@ -20,6 +20,12 @@ const ANSWER_LABELS = {
   process_uncertainty: 'Process uncertainty',
   obs_uncertainty: 'Observation uncertainty',
   structural_uncertainty: 'Structural uncertainty',
+  training_period: 'Training period',
+  inputs: 'Inputs',
+  trained_on_forecast_sites: 'Trained on the forecast sites',
+  pretrained_model: 'Pretrained model',
+  weights_url: 'Weights or model card',
+  uses_other_forecasts: "Uses other models' forecasts",
 };
 
 const STATUS_CLASS = { processed: 'pill-ok', registered: 'pill-ok', invalid: 'pill-bad', registration_invalid: 'pill-bad', failed: 'pill-bad', unreadable: 'pill-bad', skipped: 'pill-warn' };

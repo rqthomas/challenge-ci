@@ -194,6 +194,115 @@ score_rows <- function(joined) {
                                 extra_groups = c("project_id", "duration", positions))
 }
 
+#' Score a forecast against targets
+#'
+#' Scores a forecast in memory with the code the `score` stage runs, so a
+#' participant (or a model's training loop) gets the same numbers the
+#' leaderboard will. The forecast is put through [standardize_forecast()] (rows
+#' before the reference date or beyond a variable's maximum horizon are
+#' dropped, `ensemble` is read as `sample`, positions are rounded), rows
+#' without a prediction are dropped, and each remaining row is matched to its
+#' observation on the targets' key columns (and position columns). Rows with no
+#' observation are not scored, as in the `score` stage. Rows labelled for
+#' another challenge are not removed; give the function only what you want
+#' scored.
+#'
+#' @param forecast A forecast, as read by [read_submission()].
+#' @param targets The observations: a tibble with `site_id`, `datetime`,
+#'   `variable`, `observation` and, for a challenge that has them, `duration`
+#'   and position columns. A missing `project_id` is taken to be the
+#'   challenge's. Use [read_targets_data()] on a targets file.
+#' @inheritParams config_get
+#' @return One row per scored forecast row, as [score_rows()] returns.
+#' @export
+score_forecast <- function(forecast, targets, cfg) {
+  need <- c("site_id", "datetime", "variable", "observation")
+  absent <- setdiff(need, names(targets))
+  if (length(absent) > 0) cli::cli_abort("The targets lack column{?s} {.field {absent}}.")
+  if (!"project_id" %in% names(targets)) targets$project_id <- cfg$project_id
+  if (!"duration" %in% names(targets)) {
+    # One duration per variable in the config: use it; the join needs the column.
+    durations <- dplyr::distinct(target_variables(cfg), .data$variable, .data$duration)
+    targets <- dplyr::left_join(targets, durations, by = "variable")
+  }
+  observations <- targets |>
+    with_position_columns(cfg) |>
+    dplyr::mutate(project_id = as.character(.data$project_id),
+                  site_id = as.character(.data$site_id),
+                  duration = as.character(.data$duration),
+                  datetime = lubridate::as_datetime(.data$datetime)) |>
+    dplyr::filter(!is.na(.data$observation)) |>
+    dplyr::select(dplyr::all_of(c(obs_keys(cfg), "observation"))) |>
+    dplyr::distinct(dplyr::across(dplyr::all_of(obs_keys(cfg))), .keep_all = TRUE)
+
+  forecast <- standardize_forecast(forecast, cfg) |>
+    dplyr::filter(!is.na(.data$model_id), !is.na(.data$parameter), !is.na(.data$prediction)) |>
+    dplyr::mutate(site_id = as.character(.data$site_id))
+  joined <- dplyr::inner_join(forecast, observations, by = obs_keys(cfg), na_matches = "na")
+  if (nrow(joined) == 0) {
+    cli::cli_abort(c(
+      "No forecast row has an observation in the targets.",
+      "i" = "Rows are matched on {.field {obs_keys(cfg)}}; check the dates and the sites."
+    ))
+  }
+  score_rows(joined)
+}
+
+#' Summarise scores, with skill against a reference model
+#'
+#' Means of the scores by variable and model (and any `by` columns), the way
+#' the leaderboard computes them: `skill` is one minus the ratio of the mean
+#' CRPS of the model to that of the reference model over the forecasts both
+#' made (the same site, reference date and valid time), so a model that beats
+#' the reference has a positive skill and a model that matches it has 0.
+#'
+#' @param scores Scores from [score_forecast()], or rows of the published
+#'   scores, with `model_id`, `variable`, `site_id`, `reference_datetime`,
+#'   `datetime`, `crps` and `logs`.
+#' @param reference The `model_id` of the reference model (for example the
+#'   challenge's climatology baseline) in `scores`, or `NULL` for no skill.
+#' @param by Further columns to summarise by: `"horizon"` (days from the
+#'   reference date to the valid time, computed here) or any column of `scores`.
+#' @return A tibble with `variable`, `model_id` and `by`, then `n` (scored
+#'   rows), `n_dates` (reference dates), `crps` and `logs` (means), `skill`
+#'   (`NA` without a reference or a matching forecast) and `n_matched` (rows
+#'   with a reference forecast).
+#' @export
+summarize_scores <- function(scores, reference = NULL, by = character()) {
+  rows <- scores |>
+    dplyr::filter(!is.na(.data$crps)) |>
+    dplyr::mutate(
+      horizon = as.numeric(difftime(.data$datetime, .data$reference_datetime, units = "days")),
+      date = as.Date(.data$reference_datetime)
+    )
+  positions <- present_positions(rows)
+  keys <- c("variable", "site_id", positions, "reference_datetime", "datetime")
+  base <- if (is.null(reference)) {
+    NULL
+  } else {
+    rows |>
+      dplyr::filter(.data$model_id == !!reference) |>
+      dplyr::select(dplyr::all_of(keys), crps_base = "crps") |>
+      dplyr::distinct(dplyr::across(dplyr::all_of(keys)), .keep_all = TRUE)
+  }
+  rows <- if (is.null(base) || nrow(base) == 0) {
+    dplyr::mutate(rows, crps_base = NA_real_)
+  } else {
+    dplyr::left_join(rows, base, by = keys, na_matches = "na")
+  }
+  rows$matched <- !is.na(rows$crps_base)
+  summary <- cell_skill(rlang::inject(sum_scores(rows, !!!as.list(by))))
+  logs <- rows |>
+    dplyr::summarise(logs = mean(.data$logs, na.rm = TRUE),
+                     .by = dplyr::all_of(c("variable", "model_id", by))) |>
+    dplyr::mutate(logs = dplyr::if_else(is.nan(.data$logs), NA_real_, .data$logs))
+  summary |>
+    dplyr::left_join(logs, by = c("variable", "model_id", by)) |>
+    dplyr::select("variable", "model_id", dplyr::all_of(by), "n", n_dates = "nd", "crps",
+                  "logs", "skill", "n_matched") |>
+    dplyr::arrange(.data$variable, .data$crps)
+}
+
 #' Merge new scores into existing ones
 #'
 #' Rows in `existing` for the same forecast rows as `new` are replaced, not

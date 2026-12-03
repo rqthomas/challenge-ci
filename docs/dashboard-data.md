@@ -37,6 +37,7 @@ outside `A-Za-z0-9_.-` becomes `_`.
 | `targets/<id>.json` | The observations of one variable at every focal site, for the targets page. |
 | `models/<model>.json` | One model's registration and the variables it has scores for. |
 | `results/<name>.json`, `results/index.json` | What happened to each file a model submitted. Published unless `dashboard$publish_results: false`. |
+| `task.json`, `forecast.schema.json`, `croissant.json` | Machine-readable descriptions of the task, a forecast row and the targets, for ML pipelines and AI agents (see below). `llms.txt` is their map, at the site root. |
 | `variables.csv`, `sites.csv` | Not part of the contract: inputs of the pages that build tables in R. |
 
 `<id>` is a variable's dashboard id: `<variable>_<duration>`, for example
@@ -206,6 +207,30 @@ maps each name to `{sources[], last, models[]}` so a visitor can look up their
 repository (`github:owner/repo`) or a model id. These come from
 `<forecasts_bucket>/submission_results/` (see `write_submission_results()`).
 They list file names and reasons, never forecasts.
+
+### `task.json`, `forecast.schema.json`, `croissant.json` and `llms.txt`
+
+Written from the configuration and `meta.json` by `write_machine_readable()` (`R/machine_readable.R`), so
+they say what the pages say. They are for machines: a modelling pipeline or an AI agent should be able to
+take part from these files and the tools alone.
+
+- `task.json` (`kind: "forecasting-challenge-task"`): the challenge; the `forecast` format (required
+  columns, file types, families with the `parameter` names each takes, the 500 member and rows-per-file
+  limits, the deadline from `settle_days`, the submission routes, the example repository, the schema's
+  address); the `variables` (duration, `max_horizon_days`, skill baseline, leaderboard windows); the `sites`;
+  the `data` addresses (each group's targets as parquet and CSV, and its regular grid and dated snapshots
+  when the challenge writes them; the forecasts and scores datasets; supporting data; the site list); the
+  `scoring` (CRPS and log score, skill against the baseline); and the `tools` (install lines and commands).
+- `forecast.schema.json`: a JSON Schema (2020-12) for one forecast row read as an object: the required
+  columns, the variables, durations, sites and families the challenge accepts, a variable only with its
+  own duration, the position columns with their ranges and allowed values, and the refused columns.
+  Rules across rows (one model and family per file, no duplicates, the maximum horizon) are in the
+  descriptions; `challenge check-forecast` is the full check.
+- `croissant.json`: [Croissant](https://docs.mlcommons.org/croissant/) 1.0 metadata (CC0) for each group's
+  targets file and the site list, with the columns and their types and the first citation. The forecasts and
+  scores, which are partitioned datasets, are in `task.json`. It was validated with `mlcroissant` by hand, not in CI.
+- `llms.txt` (site root, written by `render_dashboard()` from `meta.json`): the [llms.txt](https://llmstxt.org)
+  map of the above, the data, the example submission and the tools.
 
 ## The aggregate score table
 

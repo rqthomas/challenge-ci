@@ -56,7 +56,13 @@ registration_columns <- function(cfg = list()) {
     obs_uncertainty = "Does your forecast include uncertainty from measurement noise?",
     structural_uncertainty = "Does your forecast include uncertainty from using different models?",
     random_effects_uncertainty = paste("Does your forecast include uncertainty from parameter",
-                                       "random effects?")
+                                       "random effects?"),
+    training_period = "What period of data was the model trained or fitted on?",
+    inputs = "What data does the model use as inputs?",
+    trained_on_forecast_sites = "Was the model trained on data from the sites it forecasts?",
+    pretrained_model = "Does the forecast build on a pretrained model? Name it and its version.",
+    weights_url = "Web link to the trained model weights or model card",
+    uses_other_forecasts = "Does the model use other models' published forecasts as inputs?"
   )
   overrides <- unlist(cfg$catalog_config$registration_columns)
   defaults[names(overrides)] <- overrides

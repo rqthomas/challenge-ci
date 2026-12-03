@@ -22,7 +22,8 @@ weather_defaults <- list(
   forecast_start = "2020-10-01",
   analysis_start = "2015-01-01",
   catch_up_days = 7,
-  overlap_days = 7
+  overlap_days = 7,
+  fill_gap_hours = 12
 )
 
 #' The settings of the `weather` stage
@@ -32,7 +33,9 @@ weather_defaults <- list(
 #' `forecast_name` and `analysis_name` (the supporting datasets, `gefs-forecast` and
 #' `gefs-analysis`), `horizon` (days, 35), `forecast_start` and `analysis_start` (the earliest
 #' dates a backfill goes to), `catch_up_days` (how many recent runs a daily run fills in if they
-#' are missing, 7) and `overlap_days` (how many days of the analysis are read again each day, 7).
+#' are missing, 7), `overlap_days` (how many days of the analysis are read again each day, 7) and
+#' `fill_gap_hours` (gaps in the analysis up to this long, which the dataset itself has, are
+#' filled by interpolating in time; 12, 0 for none).
 #'
 #' `variables` are dynamical.org's names; the published files use FLARE's gefs4cast names and
 #' units: `air_temperature` (K), `relative_humidity` (0-1), `air_pressure` (Pa),
@@ -72,6 +75,10 @@ weather_problems <- function(cfg) {
     if (!(is.numeric(v) && length(v) == 1 && v >= 1 && v == round(v))) {
       problems <- c(problems, paste0("`", key, "` must be a whole number, 1 or more"))
     }
+  }
+  v <- s$fill_gap_hours
+  if (!(is.numeric(v) && length(v) == 1 && v >= 0 && v == round(v))) {
+    problems <- c(problems, "`fill_gap_hours` must be a whole number, 0 or more")
   }
   problems
 }
@@ -128,6 +135,13 @@ weather_published <- list(
   wind_u_10m = list("eastward_wind", 1, 0),
   wind_v_10m = list("northward_wind", 1, 0)
 )
+
+# The published names of GEFS variables.
+published_names <- function(variables) {
+  known <- variables %in% names(weather_published)
+  variables[known] <- vapply(weather_published[variables[known]], `[[`, "", 1)
+  variables
+}
 
 # Wide hourly rows (one column per GEFS variable) to the EFI long format, in the published names
 # and units (weather_published).
@@ -261,15 +275,55 @@ merge_analysis_year <- function(cfg, s, year, rows, current = NULL) {
   current <- current %||% read_supporting_partition(cfg, s$analysis_name, "PT1H", "year", year)
   rows <- rows[format(rows$datetime, "%Y", tz = "UTC") == as.character(year), ]
   if (!is.null(current) && nrow(current) > 0) {
+    # Rows of variables no longer configured or published under another name are dropped.
+    current <- current[current$variable %in% published_names(s$variables), ]
     current$datetime <- lubridate::with_tz(lubridate::as_datetime(current$datetime), "UTC")
     keep <- dplyr::anti_join(current, rows, by = c("site_id", "datetime", "variable"))
     rows <- dplyr::bind_rows(keep, rows)
+  }
+  rows <- fill_analysis_gaps(rows, s$fill_gap_hours)
+  # A variable the dataset does not have for the year (relative humidity before 2020) is left out.
+  absent <- setdiff(published_names(s$variables), rows$variable)
+  if (length(absent) > 0) {
+    cli::cli_warn("The GEFS analysis has no {.val {absent}} in {year}; left out.")
   }
   gaps <- analysis_gaps(rows)
   if (length(gaps) > 0) {
     cli::cli_abort(c("The GEFS analysis for {year} has missing hours:", gaps))
   }
   write_supporting_partitions(rows, cfg, s$analysis_name, "PT1H", "year")
+}
+
+# Fill short gaps in the analysis by interpolating in time, per site and variable. The dataset
+# itself has some (for example no radiation or cloud cover at 03 and 06 UTC on a few days of
+# 2019); longer ones are left for analysis_gaps() to report.
+fill_analysis_gaps <- function(rows, max_hours) {
+  if (nrow(rows) == 0 || max_hours < 1) return(rows)
+  added <- list()
+  for (part in split(rows, list(rows$site_id, rows$variable), drop = TRUE)) {
+    part <- part[order(part$datetime), ]
+    hours <- seq(min(part$datetime), max(part$datetime), by = "hour")
+    missing <- hours[!as.numeric(hours) %in% as.numeric(part$datetime)]
+    if (length(missing) == 0) next
+    # Runs of consecutive missing hours; the short ones are filled.
+    runs <- split(missing, cumsum(c(1, diff(as.numeric(missing)) != 3600)))
+    runs <- runs[lengths(runs) <= max_hours]
+    if (length(runs) == 0) next
+    for (r in runs) {
+      when <- format(min(r), "%Y-%m-%d %H:%M", tz = "UTC")
+      what <- paste(part$site_id[1], part$variable[1])
+      log_step("{what}: {length(r)} missing hour{?s} from {when} UTC filled by interpolation")
+    }
+    fill <- do.call(c, unname(runs))
+    new <- part[rep(1, length(fill)), ]
+    new$datetime <- fill
+    new$prediction <- stats::approx(as.numeric(part$datetime), part$prediction,
+                                    xout = as.numeric(fill))$y
+    added[[length(added) + 1]] <- new
+  }
+  if (length(added) == 0) return(rows)
+  rows <- dplyr::bind_rows(rows, added)
+  rows[order(rows$site_id, rows$variable, rows$datetime), ]
 }
 
 # Missing hours per site and variable, between a year's first and last hour.

@@ -16,6 +16,8 @@ from urllib.parse import urljoin
 import yaml
 
 URLS = ("targets_url", "sites_url", "results_url")
+# The published forecasts and scores: the bundled parquet datasets (see challenge_tools.results).
+DATA_URLS = ("forecasts_url", "scores_url")
 
 
 def is_url(source):
@@ -135,9 +137,9 @@ def derived_targets_url(config, name, group):
 
 
 def url(name, path=None):
-    """One of targets_url, sites_url, results_url: from the environment, challenge.yaml, or
-    the challenge's configuration file, in that order."""
-    if name not in URLS:
+    """One of targets_url, sites_url, results_url, forecasts_url or scores_url: from the
+    environment, challenge.yaml, or the challenge's configuration file, in that order."""
+    if name not in URLS + DATA_URLS:
         raise ValueError(name)
     chosen = os.environ.get(name.upper())
     found = settings(path)
@@ -157,6 +159,9 @@ def url(name, path=None):
         address = sites.get("metadata_url") or (config.get("catalog_config") or {}).get(
             "site_metadata_url")
         address = address and relative_to(source, address)
+    elif name in DATA_URLS:
+        bucket = config.get("forecasts_bucket" if name == "forecasts_url" else "scores_bucket")
+        address = bucket and (f"https://{config['endpoint']}/{bucket.strip('/')}/bundled-parquet")
     else:
         address = f"https://{config['endpoint']}/{config['forecasts_bucket'].strip('/')}" \
                   "/submission_results"
@@ -173,3 +178,8 @@ def main(argv=None):
             print(f"{key}: {found.get(key)}")
     for key in URLS:
         print(f"{key}: {url(key)}")
+    for key in DATA_URLS:
+        try:
+            print(f"{key}: {url(key)}")
+        except SystemExit:
+            pass                    # the configuration does not name that bucket

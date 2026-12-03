@@ -14,5 +14,11 @@ test_that("the engine finds the addresses the submitter tools expect", {
     expect_equal(targets_url(cfg, group, "parquet"), case$expect$targets_url, info = case$name)
     expect_equal(bucket_uri(cfg, "forecasts_bucket", "submission_results", scheme = "https"),
                  case$expect$results_url, info = case$name)
+    for (kind in c("forecasts", "scores")) {
+      expected <- case$expect[[paste0(kind, "_url")]]
+      if (is.null(expected)) next
+      expect_equal(bucket_uri(cfg, paste0(kind, "_bucket"), "bundled-parquet", scheme = "https"),
+                   expected, info = case$name)
+    }
   }
 })

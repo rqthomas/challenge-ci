@@ -42,6 +42,7 @@ Suggests:
     gdalcubes,
     gefs4cast,
     imputeTS,
+    jsonvalidate,
     parallel,
     score4cast,
     scoringRules,

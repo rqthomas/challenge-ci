@@ -1,0 +1,82 @@
+# Scores the engine (score4cast via score_rows()) and the tools (tools/python) must agree on.
+# `parameters` is a mapping (a distribution) or, for family sample, the list of ensemble members.
+# crps and logs are what score4cast gives (generic_crps() and generic_logs()); .inf is an
+# infinite log score. Compute a new case the same way.
+- name: normal
+  family: normal
+  parameters: {mu: 10, sigma: 2}
+  observation: 11.5
+  crps: 0.896288504393
+  logs: 1.89333571376
+- name: normal far from the observation
+  family: normal
+  parameters: {mu: 0, sigma: 1}
+  observation: 6
+  crps: 5.43581041676
+  logs: 18.9189385332
+- name: lognormal
+  family: lognormal
+  parameters: {mu: 1, sigma: 0.5}
+  observation: 3.2
+  crps: 0.392181246506
+  logs: 1.44217853593
+- name: uniform inside
+  family: uniform
+  parameters: {min: 0, max: 4}
+  observation: 1.3
+  crps: 0.455833333333
+  logs: 1.38629436112
+- name: uniform with the observation outside (log score is infinite)
+  family: uniform
+  parameters: {min: 0, max: 4}
+  observation: 5
+  crps: 2.33333333333
+  logs: .inf
+- name: logistic
+  family: logistic
+  parameters: {location: 2, scale: 0.7}
+  observation: 3
+  crps: 0.6007618849
+  logs: 1.5015563202
+- name: exponential
+  family: exponential
+  parameters: {rate: 0.5}
+  observation: 1.7
+  crps: 0.409659727795
+  logs: 1.54314718056
+- name: bernoulli observed 1
+  family: bernoulli
+  parameters: {prob: 0.3}
+  observation: 1
+  crps: 0.49
+  logs: 1.20397280433
+- name: bernoulli observed 0
+  family: bernoulli
+  parameters: {prob: 0.3}
+  observation: 0
+  crps: 0.09
+  logs: 0.356674943939
+- name: ensemble of ten
+  family: sample
+  parameters: [9.1, 10.4, 11.2, 8.7, 10, 12.3, 9.8, 10.9, 11.5, 10.2]
+  observation: 11
+  crps: 0.399
+  logs: 1.29570970531
+- name: ensemble with the observation far outside
+  family: sample
+  parameters: [9.1, 10.4, 11.2, 8.7, 10, 12.3, 9.8, 10.9, 11.5, 10.2]
+  observation: 20
+  crps: 8.999
+  logs: 75.9725640521
+- name: ensemble with ties
+  family: sample
+  parameters: [1, 1, 2, 2, 2, 3, 5, 5]
+  observation: 2.5
+  crps: 0.453125
+  logs: 1.51898889179
+- name: ensemble of two
+  family: sample
+  parameters: [0.5, 2.5]
+  observation: 1
+  crps: 0.5
+  logs: 1.38806343343

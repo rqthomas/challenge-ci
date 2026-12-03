@@ -201,7 +201,21 @@ pip install "challenge-tools[s3,parquet] @ git+https://github.com/rqthomas/chall
 challenge check-forecast forecasts/file.csv.gz    # the columns, the dates, the rows the challenge keeps
 challenge check-model                             # against the challenge's own questions
 challenge cleanup --dry-run                       # delete what the challenge has processed
+challenge score forecasts/file.csv.gz             # CRPS and log score against the targets, as the leaderboard computes them
+challenge read-results scores --variable V --model-id M --out scores.parquet   # published scores or forecasts, filtered
 ```
+
+`challenge score` (and `challengetools::score_forecast()`, `challengeci::score_forecast()`) scores a forecast
+with the formulas the `score` stage uses, so a participant, or a model's training loop, gets the leaderboard's
+numbers before submitting: rows beyond the maximum horizon are dropped as at intake, and `--reference MODEL_ID`
+adds skill against that model's forecast (given in the files too). The Python scorer is pure NumPy and covers the
+families `sample`/`ensemble`, `normal`, `lognormal`, `uniform`, `logistic`, `exponential` and `bernoulli`; gamma
+and poisson need the R function. `tools/fixtures/score_cases.yaml` holds the cases (computed with score4cast) that
+the engine's and the Python tests check to 1e-9; against the real NEON store the Python scorer reproduced
+465 published `climatology` scores (a `normal` forecast) and 30 `persistenceRW` scores (an ensemble, so the
+kernel-density log score too) to 1e-14. `challenge read-results` reads `forecasts_url` and `scores_url` (the
+bundled parquet datasets, found like `targets_url`) with the folder and row filters pushed down, anonymously or
+with `S3_KEY` and `S3_SECRET`.
 
 The tools read the challenge's own rules, found from its configuration (`challenge.yaml`'s `config`) and
 its dashboard (`data/model_questions.json`), so one version serves every challenge. The

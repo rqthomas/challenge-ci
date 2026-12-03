@@ -18,7 +18,9 @@ names; default the nine of gefs4cast with long-wave, cloud cover and both wind c
 \code{forecast_name} and \code{analysis_name} (the supporting datasets, \code{gefs-forecast} and
 \code{gefs-analysis}), \code{horizon} (days, 35), \code{forecast_start} and \code{analysis_start} (the earliest
 dates a backfill goes to), \code{catch_up_days} (how many recent runs a daily run fills in if they
-are missing, 7) and \code{overlap_days} (how many days of the analysis are read again each day, 7).
+are missing, 7), \code{overlap_days} (how many days of the analysis are read again each day, 7) and
+\code{fill_gap_hours} (gaps in the analysis up to this long, which the dataset itself has, are
+filled by interpolating in time; 12, 0 for none).
 }
 \details{
 \code{variables} are dynamical.org's names; the published files use FLARE's gefs4cast names and

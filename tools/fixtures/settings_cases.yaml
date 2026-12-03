@@ -1,7 +1,8 @@
 # Cases the tools that find a challenge's addresses must agree on: the Python package
 # (tools/python), the R package (tools/r) and the engine's own R code (resolve_target_groups() and
 # targets_url(), which the engine's tests check against these). Each case is a challenge
-# configuration, the challenge.yaml of a submitting repository, and the addresses expected.
+# configuration, the challenge.yaml of a submitting repository, and the addresses expected
+# (only the ones a case lists are checked).
 # `{dir}` stands for the folder the configuration is in (its sites.csv is there).
 #
 # `engine: false` leaves the case out of the engine's check: a configuration that names only a CSV
@@ -11,6 +12,7 @@
     project_id: testcast
     endpoint: s3.us-east-005.example.org
     forecasts_bucket: bucket/forecasts
+    scores_bucket: bucket/scores
     targets_bucket: bucket/targets
     sites: {metadata_url: sites.csv}
     target_groups:
@@ -25,12 +27,15 @@
     targets_url: https://s3.us-east-005.example.org/bucket/targets/project_id=testcast/duration=P1D/lakes-targets.parquet
     sites_url: "{dir}/sites.csv"
     results_url: https://s3.us-east-005.example.org/bucket/forecasts/submission_results
+    forecasts_url: https://s3.us-east-005.example.org/bucket/forecasts/bundled-parquet
+    scores_url: https://s3.us-east-005.example.org/bucket/scores/bundled-parquet
 
 - name: the native parquet file the configuration names is used as written
   config: |
     project_id: testcast
     endpoint: s3.example.org
     forecasts_bucket: bucket/forecasts/
+    scores_bucket: bucket/scores/
     targets_bucket: bucket/targets
     sites: {metadata_url: sites.csv}
     target_groups:
@@ -46,6 +51,8 @@
     targets_url: https://store.example/data/lakes.parquet
     sites_url: "{dir}/sites.csv"
     results_url: https://s3.example.org/bucket/forecasts/submission_results
+    forecasts_url: https://s3.example.org/bucket/forecasts/bundled-parquet
+    scores_url: https://s3.example.org/bucket/scores/bundled-parquet
 
 - name: a group is found by its name when it has no theme, and a trailing slash is ignored
   config: |

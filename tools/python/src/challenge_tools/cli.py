@@ -8,6 +8,8 @@ COMMANDS = {
     "check-forecast": ("check_forecast", "check a forecast file before you push it"),
     "check-model": ("check_model", "check the model description in challenge-model.yaml"),
     "cleanup": ("cleanup", "delete forecast files the challenge has already processed"),
+    "read-results": ("results", "download the published forecasts or scores of every model, filtered"),
+    "score": ("score", "score a forecast against the challenge's targets, as the challenge does"),
     "settings": ("settings", "print the addresses the tools find from challenge.yaml"),
     "submit": ("submit", "check a forecast and upload it to the challenge's submissions bucket"),
     "weather": ("weather", "daily NOAA GEFS weather at your sites (dynamical.org): list, history, forecast"),

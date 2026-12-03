@@ -92,3 +92,31 @@
   answers: ["No", "Yes", "Yes and estimated from data", "Yes and not estimated from data"]
   required: true
   help: Yes if random effects (site, group or year deviations) are sampled.
+# Questions about how a trained model was built. None is required or strict: they help readers
+# interpret a model's results (and catch leakage), and are most useful for machine learning models.
+- key: training_period
+  help: >-
+    The dates of the data the model was trained or fitted on (for example "2021-01-01 to
+    2024-12-31"). Say if it is refitted each day.
+- key: inputs
+  help: >-
+    The data the model uses as inputs, for example "NOAA GEFS temperature and radiation, the
+    previous 7 days of the target, site elevation".
+- key: trained_on_forecast_sites
+  answers: ["No", "Some", "Yes"]
+  strict: false
+  help: >-
+    Yes if the model was trained on data from the sites it forecasts, Some if only part of them,
+    No if it forecasts sites it never saw (a model that transfers to new sites).
+- key: pretrained_model
+  help: >-
+    The pretrained model the forecast builds on, with its version (for example a time-series
+    foundation model such as Chronos-Bolt), or None if the model was trained from scratch.
+- key: weights_url
+  help: A link to the trained model's weights or a model card (for example on Hugging Face).
+- key: uses_other_forecasts
+  answers: ["No", "Yes"]
+  strict: false
+  help: >-
+    Yes if the model uses other models' published forecasts as inputs (for example it combines or
+    corrects them).

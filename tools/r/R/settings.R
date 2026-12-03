@@ -104,13 +104,16 @@ target_group <- function(config, settings) {
 #' * `targets_url`: the group's `targets_parquet_file`, else its `targets_file`, else the file the
 #'   engine names from the challenge: `https://<endpoint>/<targets_bucket>/project_id=<id>/duration=<D>/<theme>-targets.parquet`;
 #' * `sites_url`: `sites$metadata_url`, written relative to the configuration file's folder;
-#' * `results_url`: `https://<endpoint>/<forecasts_bucket>/submission_results`.
+#' * `results_url`: `https://<endpoint>/<forecasts_bucket>/submission_results`;
+#' * `forecasts_url` and `scores_url`: the bundled parquet datasets of every model's forecasts and
+#'   scores, `https://<endpoint>/<forecasts_bucket or scores_bucket>/bundled-parquet` (see [read_forecasts()]).
 #'
-#' @param name `"targets_url"`, `"sites_url"` or `"results_url"`.
+#' @param name `"targets_url"`, `"sites_url"`, `"results_url"`, `"forecasts_url"` or `"scores_url"`.
 #' @param path The settings file, see [challenge_settings()].
 #' @return A string, an address or a path.
 #' @export
-challenge_url <- function(name = c("targets_url", "sites_url", "results_url"), path = NULL) {
+challenge_url <- function(name = c("targets_url", "sites_url", "results_url", "forecasts_url", "scores_url"),
+                          path = NULL) {
   name <- match.arg(name)
   chosen <- Sys.getenv(toupper(name))
   if (nzchar(chosen)) return(chosen)
@@ -138,7 +141,15 @@ challenge_url <- function(name = c("targets_url", "sites_url", "results_url"), p
       if (!is.null(sites)) relative_to(settings$config, sites)
     },
     results_url = paste0("https://", config$endpoint, "/",
-                         sub("^/+|/+$", "", config$forecasts_bucket), "/submission_results")
+                         sub("^/+|/+$", "", config$forecasts_bucket), "/submission_results"),
+    forecasts_url = if (!is.null(config$forecasts_bucket)) {
+      paste0("https://", config$endpoint, "/", sub("^/+|/+$", "", config$forecasts_bucket),
+             "/bundled-parquet")
+    },
+    scores_url = if (!is.null(config$scores_bucket)) {
+      paste0("https://", config$endpoint, "/", sub("^/+|/+$", "", config$scores_bucket),
+             "/bundled-parquet")
+    }
   )
   if (is.null(address)) stop("The challenge's configuration does not give a ", name, ".", call. = FALSE)
   address

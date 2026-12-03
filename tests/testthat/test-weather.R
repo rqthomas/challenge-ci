@@ -144,3 +144,38 @@ test_that("published rows use gefs4cast's names and units, winds the right way r
   expect_type(long$parameter, "double")
   expect_equal(unique(long$parameter), 3)
 })
+
+test_that("short gaps in the analysis are filled, long ones still fail", {
+  hours <- as.POSIXct("2019-10-19 00:00", tz = "UTC") + 3600 * 0:23
+  rows <- tibble::tibble(site_id = "AAAA", latitude = 37.25, longitude = -79.75, datetime = hours,
+                         family = "ensemble", parameter = 0, variable = "cloud_area_fraction",
+                         prediction = seq(0, 1, length.out = 24))
+  gappy <- rows[-(2:7), ]                               # 01-06 UTC missing, as in the dataset
+  filled <- fill_analysis_gaps(gappy, 12)
+  expect_equal(filled$datetime, hours)
+  expect_equal(filled$prediction, rows$prediction)      # linear in time here
+  expect_length(analysis_gaps(filled), 0)
+  expect_equal(fill_analysis_gaps(gappy, 0), gappy)
+  expect_length(analysis_gaps(fill_analysis_gaps(gappy, 5)), 1)
+  cfg <- weather_cfg()
+  cfg$weather$fill_gap_hours <- -1
+  expect_match(weather_problems(cfg), "fill_gap_hours", all = FALSE)
+})
+
+test_that("merging drops old names and warns about a variable missing for a year", {
+  cfg <- weather_cfg()
+  s <- weather_settings(cfg)                    # temperature_2m and wind_u_10m
+  hours <- as.POSIXct("2019-01-01 00:00", tz = "UTC") + 3600 * 0:3
+  base <- tibble::tibble(site_id = "AAAA", latitude = 37.25, longitude = -79.75,
+                         datetime = hours, family = "ensemble", parameter = 0)
+  old <- dplyr::mutate(base, variable = "temperature_2m", prediction = 10)   # the old name
+  new <- dplyr::mutate(base, variable = "air_temperature", prediction = 283.15)
+  written <- NULL
+  local_mocked_bindings(
+    read_supporting_partition = function(...) old,
+    write_supporting_partitions = function(data, ...) written <<- data
+  )
+  expect_warning(merge_analysis_year(cfg, s, 2019, new), "eastward_wind")
+  expect_equal(sort(unique(written$variable)), "air_temperature")
+  expect_equal(nrow(written), 4)
+})

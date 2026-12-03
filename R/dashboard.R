@@ -553,6 +553,9 @@ render_dashboard <- function(cfg, out_dir = file.path("dashboard", "docs"),
     copy_dir(data_dir, file.path(build, "data"))
   }
   write_quarto_metadata(cfg, file.path(build, "_challenge.yml"))
+  # llms.txt sits at the site root, made from the staged meta.json.
+  meta <- jsonlite::read_json(file.path(build, "data", "meta.json"))
+  writeLines(llms_txt(cfg, meta), file.path(build, "llms.txt"))
   write_dashboard_shell(cfg, build, banner = file.exists(file.path(build, "img", "banner.jpg")))
 
   env <- c(CHALLENGE_CONFIG = config_file(cfg))

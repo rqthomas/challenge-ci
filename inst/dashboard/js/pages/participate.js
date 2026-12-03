@@ -120,7 +120,9 @@ export function init() {
               h('li', null, h('a', { href: exampleFile('forecast.py') }, 'forecast.py'), ' and ', h('a', { href: exampleFile('forecast.R') }, 'forecast.R'), ': the model, in Python and in R'),
               h('li', null, h('a', { href: exampleFile('challenge-model.yaml') }, 'challenge-model.yaml'), ': the registration file'),
               h('li', null, h('a', { href: exampleFile('check_forecast.py') }, 'check_forecast.py'), ': check a file before you push it'),
-              h('li', null, h('a', { href: exampleFile('AGENTS.md') }, 'AGENTS.md'), ': for a coding assistant'))) : null,
+              h('li', null, h('a', { href: exampleFile('AGENTS.md') }, 'AGENTS.md'), ': for a coding assistant'),
+              h('li', null, h('code', null, 'challenge score <file>'), ': score a forecast against the targets with the leaderboard\'s formulas'),
+              h('li', null, h('a', { href: 'data/task.json' }, 'task.json'), ' and ', h('a', { href: 'llms.txt' }, 'llms.txt'), ': the task, for machines'))) : null,
           h('section', { class: 'card' }, h('h3', null, 'Questions?'),
             h('p', { class: 'small muted', style: 'margin:0' }, c.contact_email ? ['Email ', h('a', { href: `mailto:${c.contact_email}` }, c.contact_email), '.'] : 'See the instructions.')))));
   });
