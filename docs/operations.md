@@ -351,6 +351,14 @@ paths, `<alias>/<bucket>/<key>`, which `bucket_uri(scheme = "remote")` builds.
   (see [developing.md](developing.md)); writes go to `DRY_RUN_DIR`.
 - **Rebuild stage 3 drivers from scratch:** run *drivers-stage3* manually with
   *rebuild* ticked. It can take many hours, so its timeout is 24 h.
+- **Backfill the GEFS weather** (challenges with a `weather` block): run
+  *weather* manually with `from` (and `to`, or empty for yesterday). The
+  forecast runs are split into jobs of `chunk_months` months (default 6, about
+  45 minutes each), 4 at a time, and the analysis is one more job. `kind`
+  picks one product: `analysis` with `from` = `analysis_start` fills every
+  year of the analysis in minutes. Runs already published are skipped, so a
+  failed chunk is fixed by running the same range again. Dry runs keep each
+  job's output as an artifact.
 - **Run baselines by hand:** run *baseline-forecasts* manually and choose daily
   or weekly.
 - **Roll back the image:** each build of a challenge image is also tagged

@@ -1,6 +1,11 @@
-# Publish NOAA GEFS from dynamical.org as hourly supporting data (the config's `weather` block):
-# the forecast runs not published yet and the analysis brought up to date, or, with `from` and
-# `to`, a backfill. See ?run_weather.
+# Publish NOAA GEFS from dynamical.org as hourly supporting data (the config's `weather` block).
+#
+# Daily (no `from`): one job publishes the forecast runs not published yet and brings the analysis
+# up to date. Backfill (`from`, and `to` or yesterday): the forecast runs are split into chunks of
+# `chunk_months` months, run as parallel jobs (each well inside GitHub's 6-hour limit: a run takes
+# about 15 s, so 6 months is about 45 minutes), and one more job writes the analysis years (seconds
+# a year). `kind` limits either path to one product. Forecast runs already published are skipped, so
+# rerunning a backfill only does what is missing. See ?run_weather.
 #
 # Reusable: a challenge repository calls it from a short trigger workflow (see
 # inst/workflows/weather.yaml in the engine), passing the secrets declared below by name.
@@ -30,6 +35,14 @@ on:
         description: Backfill to this date (empty for yesterday).
         type: string
         default: ''
+      kind:
+        description: Which product, both, forecast or analysis.
+        type: string
+        default: both
+      chunk_months:
+        description: Months of forecast runs per backfill job.
+        type: number
+        default: 6
 
 env:
   DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
@@ -39,8 +52,120 @@ jobs:
   config:
     uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
 
-  weather:
+  daily:
     needs: config
+    if: ${{ inputs.from == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: ${{ needs.config.outputs.image }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      KIND: ${{ inputs.kind }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+
+      - name: Publish the GEFS weather
+        run: Rscript -e 'challengeci::run_stage()' weather "$KIND"
+
+      - name: Keep the dry-run output
+        if: ${{ inputs.dry_run && !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: dry-run-weather
+          path: dry-run/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+        with:
+          name: weather
+
+  # The backfill's forecast chunks: [{from, to}, ...], starting no earlier than the archive
+  # (weather$forecast_start, default 2020-10-01).
+  plan:
+    if: ${{ inputs.from != '' && inputs.kind != 'analysis' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      chunks: ${{ steps.plan.outputs.chunks }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: challenge_configuration.yaml
+
+      - id: plan
+        env:
+          CONFIG: ${{ vars.CHALLENGE_CONFIG || 'challenge_configuration.yaml' }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          MONTHS: ${{ inputs.chunk_months }}
+        run: |
+          set -euo pipefail
+          START="$(yq '.weather.forecast_start // "2020-10-01"' "$CONFIG")"
+          export START
+          python3 - <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          import datetime as dt, json, os
+          day = dt.date.fromisoformat
+          start = max(day(os.environ["FROM"]), day(os.environ["START"]))
+          yesterday = dt.date.today() - dt.timedelta(days=1)
+          end = min(day(os.environ["TO"]) if os.environ["TO"] else yesterday, yesterday)
+          months = max(1, int(float(os.environ["MONTHS"])))
+          def add_months(d, n):
+              m = d.month - 1 + n
+              return dt.date(d.year + m // 12, m % 12 + 1, 1)
+          chunks, a = [], start
+          while a <= end:
+              b = min(add_months(a, months) - dt.timedelta(days=1), end)
+              chunks.append({"from": a.isoformat(), "to": b.isoformat()})
+              a = b + dt.timedelta(days=1)
+          print("chunks=" + json.dumps(chunks))
+          EOF
+
+  forecast-backfill:
+    needs: [config, plan]
+    # No runs in the range (it ends before the archive starts): skip.
+    if: ${{ needs.plan.outputs.chunks != '[]' }}
+    name: forecast ${{ matrix.from }} to ${{ matrix.to }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.chunks) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    container:
+      image: ${{ needs.config.outputs.image }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      FROM: ${{ matrix.from }}
+      TO: ${{ matrix.to }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+
+      - name: Publish the GEFS forecast runs
+        run: Rscript -e 'challengeci::run_stage()' weather forecast "$FROM" "$TO"
+
+      - name: Keep the dry-run output
+        if: ${{ inputs.dry_run && !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: dry-run-weather-forecast-${{ matrix.from }}
+          path: dry-run/
+          retention-days: 7
+          if-no-files-found: warn
+
+  analysis-backfill:
+    needs: config
+    if: ${{ inputs.from != '' && inputs.kind != 'forecast' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     container:
@@ -56,10 +181,15 @@ jobs:
 
       - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
 
-      - name: Publish the GEFS weather
-        run: Rscript -e 'challengeci::run_stage()' weather $FROM $TO
+      # $TO unquoted: empty means yesterday, so it is left out.
+      - name: Publish the GEFS analysis
+        run: Rscript -e 'challengeci::run_stage()' weather analysis "$FROM" $TO
 
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
-        if: ${{ inputs.from == '' }}
+      - name: Keep the dry-run output
+        if: ${{ inputs.dry_run && !cancelled() }}
+        uses: actions/upload-artifact@v6
         with:
-          name: weather
+          name: dry-run-weather-analysis
+          path: dry-run/
+          retention-days: 7
+          if-no-files-found: warn

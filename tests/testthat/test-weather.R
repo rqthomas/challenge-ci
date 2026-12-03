@@ -92,3 +92,34 @@ test_that("the daily analysis update reads the year back and continues it", {
   expect_equal(max(y$datetime), as.POSIXct("2026-03-09 23:00", tz = "UTC"))
   expect_length(analysis_gaps(y), 0)
 })
+
+test_that("kind runs one product, and the stage reads it before the dates", {
+  calls <- character()
+  local_mocked_bindings(
+    weather_problems = function(cfg) character(),
+    publish_gefs_forecasts = function(cfg, runs = NULL) {
+      calls <<- c(calls, if (is.null(runs)) "forecast daily" else paste("forecast", length(runs), format(min(runs))))
+    },
+    publish_gefs_analysis = function(cfg, from = NULL, to = NULL) {
+      calls <<- c(calls, paste("analysis", from %||% "daily", to %||% "yesterday"))
+    }
+  )
+  cfg <- weather_cfg()
+  run_weather(cfg, "2021-01-01", "2021-01-10", kind = "analysis")
+  expect_equal(calls, "analysis 2021-01-01 2021-01-10")
+  calls <- character()
+  run_weather(cfg, "2021-01-01", "2021-01-10", kind = "forecast")
+  expect_equal(calls, "forecast 10 2021-01-01")
+  calls <- character()
+  run_weather(cfg)
+  expect_equal(calls, c("forecast daily", "analysis daily yesterday"))
+  expect_error(run_weather(cfg, kind = "both-ish"))
+
+  local_mocked_bindings(read_config = function(...) cfg)
+  calls <- character()
+  stage_runners$weather(c("analysis", "2015-01-01"))
+  expect_equal(calls, "analysis 2015-01-01 yesterday")
+  calls <- character()
+  stage_runners$weather(c("2021-01-01", "2021-01-02"))
+  expect_equal(calls, c("forecast 2 2021-01-01", "analysis 2021-01-01 2021-01-02"))
+})

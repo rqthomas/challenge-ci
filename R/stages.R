@@ -17,7 +17,7 @@
 #' | `baselines` | `daily` or `weekly`, then optional group names | [run_baselines()] |
 #' | `drivers-stage1-2` | | [download_gefs()], [update_stage2()] |
 #' | `drivers-stage3` | optional `rebuild` | [download_gefs()], [update_stage3()] |
-#' | `weather` | optional backfill dates `from to` | [run_weather()] |
+#' | `weather` | optional `forecast` or `analysis`, then dates `from to` | [run_weather()] |
 #' | `catalog` | optional catalog parts | [run_catalog()] |
 #' | `dashboard` | optional output folder (default `dashboard/docs`) | [render_dashboard()] |
 #' | `register` | | [run_registration()], for the issue in `ISSUE_BODY` and `ISSUE_NUMBER` |
@@ -120,8 +120,13 @@ stage_runners <- list(
   },
   weather = function(args) {
     cfg <- read_config()
-    if (length(args) == 0) return(run_weather(cfg))
-    run_weather(cfg, from = args[1], to = if (length(args) > 1) args[2] else NULL)
+    kind <- "both"
+    if (length(args) > 0 && args[1] %in% c("both", "forecast", "analysis")) {
+      kind <- args[1]
+      args <- args[-1]
+    }
+    if (length(args) == 0) return(run_weather(cfg, kind = kind))
+    run_weather(cfg, from = args[1], to = if (length(args) > 1) args[2] else NULL, kind = kind)
   },
   catalog = function(args) {
     cfg <- read_config()

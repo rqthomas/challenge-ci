@@ -261,23 +261,22 @@ analysis_gaps <- function(rows) {
 #' analysis years in the range.
 #'
 #' @inheritParams publish_gefs_analysis
+#' @param kind Which product: `"both"` (the default), `"forecast"` or `"analysis"`. A long backfill
+#'   runs them separately: the analysis is quick (seconds a year), the forecast runs take about
+#'   15 s each, so the workflow splits them into chunks of months (see `_weather.yaml`).
 #' @export
-run_weather <- function(cfg, from = NULL, to = NULL) {
+run_weather <- function(cfg, from = NULL, to = NULL, kind = c("both", "forecast", "analysis")) {
+  kind <- match.arg(kind)
   if (is.null(cfg$weather)) cli::cli_abort("The config has no {.field weather} block.")
   problems <- weather_problems(cfg)
   if (length(problems) > 0) cli::cli_abort(c("The {.field weather} block has problems:", problems))
-  if (!is.null(from)) {
-    runs <- seq(as.Date(from), as.Date(to %||% (Sys.Date() - 1)), by = "day")
-    run_each(c("forecast", "analysis"), function(kind) {
-      if (kind == "forecast") {
-        publish_gefs_forecasts(cfg, runs)
-      } else {
-        publish_gefs_analysis(cfg, from, to)
-      }
-    }, "Weather")
-  } else {
-    run_each(c("forecast", "analysis"), function(kind) {
-      if (kind == "forecast") publish_gefs_forecasts(cfg) else publish_gefs_analysis(cfg)
-    }, "Weather")
-  }
+  kinds <- if (kind == "both") c("forecast", "analysis") else kind
+  runs <- if (!is.null(from)) seq(as.Date(from), as.Date(to %||% (Sys.Date() - 1)), by = "day")
+  run_each(kinds, function(k) {
+    if (k == "forecast") {
+      publish_gefs_forecasts(cfg, runs)
+    } else {
+      publish_gefs_analysis(cfg, from, to)
+    }
+  }, "Weather")
 }

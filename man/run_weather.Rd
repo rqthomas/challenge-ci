@@ -4,12 +4,21 @@
 \alias{run_weather}
 \title{The \code{weather} stage}
 \usage{
-run_weather(cfg, from = NULL, to = NULL)
+run_weather(
+  cfg,
+  from = NULL,
+  to = NULL,
+  kind = c("both", "forecast", "analysis")
+)
 }
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
 \item{from, to}{A date range to rebuild (whole years).}
+
+\item{kind}{Which product: \code{"both"} (the default), \code{"forecast"} or \code{"analysis"}. A long backfill
+runs them separately: the analysis is quick (seconds a year), the forecast runs take about
+15 s each, so the workflow splits them into chunks of months (see \verb{_weather.yaml}).}
 }
 \description{
 Publishes the GEFS forecast runs not yet published (up to yesterday's, the newest complete one)

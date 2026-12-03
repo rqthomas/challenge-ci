@@ -2,7 +2,9 @@
 # data; the config's `weather` block). Copy into .github/workflows/ of a challenge repository; set
 # the engine version after @. The dataset is updated once a day at about 06:45 UTC, which completes
 # the previous day's run: the first run is an hour after that, the second covers a dropped or late one.
-# For a backfill, run it by hand with `from` and `to` (a few months of forecast runs per run).
+# For a backfill, run it by hand with `from` (and `to`): the forecast runs are split into parallel
+# jobs of `chunk_months` months each, and the analysis is one more job. `kind` picks one product
+# (for example `analysis` with `from` 2015-01-01 fills every year of the analysis in minutes).
 name: weather
 
 on:
@@ -23,6 +25,15 @@ on:
         description: Backfill to this date (empty for yesterday)
         type: string
         default: ''
+      kind:
+        description: Which product
+        type: choice
+        options: [both, forecast, analysis]
+        default: both
+      chunk_months:
+        description: Backfill only, months of forecast runs per job (about 45 minutes per 6 months)
+        type: number
+        default: 6
 
 concurrency:
   group: weather
@@ -35,6 +46,8 @@ jobs:
       dry_run: ${{ inputs.dry_run || false }}
       from: ${{ inputs.from || '' }}
       to: ${{ inputs.to || '' }}
+      kind: ${{ inputs.kind || 'both' }}
+      chunk_months: ${{ inputs.chunk_months || 6 }}
     secrets:
       S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
       S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
