@@ -34,6 +34,13 @@ weather_defaults <- list(
 #' dates a backfill goes to), `catch_up_days` (how many recent runs a daily run fills in if they
 #' are missing, 7) and `overlap_days` (how many days of the analysis are read again each day, 7).
 #'
+#' `variables` are dynamical.org's names; the published files use FLARE's gefs4cast names and
+#' units: `air_temperature` (K), `relative_humidity` (0-1), `air_pressure` (Pa),
+#' `precipitation_flux` (kg m-2 s-1), `surface_downwelling_shortwave_flux_in_air` and
+#' `surface_downwelling_longwave_flux_in_air` (W m-2), `cloud_area_fraction` (0-1),
+#' `eastward_wind` and `northward_wind` (m s-1; gefs4cast's files have these two swapped). Any
+#' other variable keeps its dynamical.org name and units.
+#'
 #' @inheritParams config_get
 #' @return A list.
 #' @export
@@ -104,11 +111,35 @@ gefs_hourly <- function(mode, sites, date, extra, variables) {
                   col_types = do.call(readr::cols, types))
 }
 
-# Wide hourly rows (one column per variable) to the EFI long format.
+# Published names and units, as FLARE's gefs4cast stage files (CF standard names, temperature in
+# K, fractions 0-1), but with the wind components the right way round (gefs4cast swaps them).
+# GEFS name = c(published name, scale, offset): published = value * scale + offset. A configured
+# variable not listed keeps its dynamical.org name and units.
+weather_published <- list(
+  temperature_2m = list("air_temperature", 1, 273.15),
+  relative_humidity_2m = list("relative_humidity", 0.01, 0),
+  pressure_surface = list("air_pressure", 1, 0),
+  precipitation_surface = list("precipitation_flux", 1, 0),
+  downward_short_wave_radiation_flux_surface =
+    list("surface_downwelling_shortwave_flux_in_air", 1, 0),
+  downward_long_wave_radiation_flux_surface =
+    list("surface_downwelling_longwave_flux_in_air", 1, 0),
+  total_cloud_cover_atmosphere = list("cloud_area_fraction", 0.01, 0),
+  wind_u_10m = list("eastward_wind", 1, 0),
+  wind_v_10m = list("northward_wind", 1, 0)
+)
+
+# Wide hourly rows (one column per GEFS variable) to the EFI long format, in the published names
+# and units (weather_published).
 weather_long <- function(wide, variables, reference = NULL) {
   long <- tidyr::pivot_longer(wide, dplyr::all_of(variables), names_to = "variable",
                               values_to = "prediction")
   long <- dplyr::filter(long, !is.na(.data$prediction))
+  known <- long$variable %in% names(weather_published)
+  spec <- weather_published[long$variable[known]]
+  long$prediction[known] <- long$prediction[known] * vapply(spec, `[[`, 0, 2) +
+    vapply(spec, `[[`, 0, 3)
+  long$variable[known] <- vapply(spec, `[[`, "", 1)
   out <- tibble::tibble(
     site_id = long$site_id,
     latitude = long$latitude,
@@ -116,7 +147,7 @@ weather_long <- function(wide, variables, reference = NULL) {
     reference_datetime = if (!is.null(reference)) reference else as.POSIXct(NA, tz = "UTC"),
     datetime = lubridate::with_tz(long$datetime, "UTC"),
     family = "ensemble",
-    parameter = as.integer(if ("ensemble_member" %in% names(long)) long$ensemble_member else 0L),
+    parameter = as.numeric(if ("ensemble_member" %in% names(long)) long$ensemble_member else 0),
     variable = long$variable,
     prediction = long$prediction
   )
@@ -137,7 +168,9 @@ weather_partition_exists <- function(cfg, name, partition, value) {
 #'
 #' For each run date (00 UTC run) not published yet, downloads the 35-day forecast at the sites
 #' from dynamical.org, makes it hourly and writes it as one partition of the `forecast_name`
-#' supporting dataset ([write_supporting_partitions()]). A run that is not complete in the dataset
+#' supporting dataset ([write_supporting_partitions()]). Like gefs4cast's stage 2, each run starts
+#' at hour 0 (the run's time: instant variables' values then, averages from the first step) and
+#' has 841 hours. A run that is not complete in the dataset
 #' yet (it completes at about 06:45 UTC the next day) is skipped with a message.
 #'
 #' @inheritParams config_get
@@ -157,7 +190,7 @@ publish_gefs_forecasts <- function(cfg, runs = NULL, overwrite = FALSE) {
     published <- weather_partition_exists(cfg, s$forecast_name, "reference_date", format(run))
     if (!overwrite && published) next
     wide <- gefs_hourly("forecast", sites, run,
-                        c("--horizon", s$horizon, "--max-back", 0), s$variables)
+                        c("--horizon", s$horizon, "--max-back", 0, "--with-start"), s$variables)
     if (is.null(wide)) {
       log_step("GEFS run of {run} is not complete yet; skipped")
       next

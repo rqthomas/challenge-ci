@@ -123,3 +123,24 @@ test_that("kind runs one product, and the stage reads it before the dates", {
   stage_runners$weather(c("2021-01-01", "2021-01-02"))
   expect_equal(calls, c("forecast 2 2021-01-01", "analysis 2021-01-01 2021-01-02"))
 })
+
+test_that("published rows use gefs4cast's names and units, winds the right way round", {
+  wide <- tibble::tibble(site_id = "AAAA", latitude = 37.25, longitude = -79.75,
+                         ensemble_member = 3L,
+                         datetime = as.POSIXct("2026-12-01 00:00", tz = "UTC"),
+                         temperature_2m = 10, relative_humidity_2m = 80,
+                         total_cloud_cover_atmosphere = 50, wind_u_10m = 2, wind_v_10m = -1,
+                         some_other = 7)
+  vars <- c("temperature_2m", "relative_humidity_2m", "total_cloud_cover_atmosphere",
+            "wind_u_10m", "wind_v_10m", "some_other")
+  long <- weather_long(wide, vars, reference = as.POSIXct("2026-12-01", tz = "UTC"))
+  got <- stats::setNames(long$prediction, long$variable)
+  expect_equal(got[["air_temperature"]], 283.15)
+  expect_equal(got[["relative_humidity"]], 0.8)
+  expect_equal(got[["cloud_area_fraction"]], 0.5)
+  expect_equal(got[["eastward_wind"]], 2)
+  expect_equal(got[["northward_wind"]], -1)
+  expect_equal(got[["some_other"]], 7)
+  expect_type(long$parameter, "double")
+  expect_equal(unique(long$parameter), 3)
+})

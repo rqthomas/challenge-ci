@@ -20,3 +20,11 @@ names; default the nine of gefs4cast with long-wave, cloud cover and both wind c
 dates a backfill goes to), \code{catch_up_days} (how many recent runs a daily run fills in if they
 are missing, 7) and \code{overlap_days} (how many days of the analysis are read again each day, 7).
 }
+\details{
+\code{variables} are dynamical.org's names; the published files use FLARE's gefs4cast names and
+units: \code{air_temperature} (K), \code{relative_humidity} (0-1), \code{air_pressure} (Pa),
+\code{precipitation_flux} (kg m-2 s-1), \code{surface_downwelling_shortwave_flux_in_air} and
+\code{surface_downwelling_longwave_flux_in_air} (W m-2), \code{cloud_area_fraction} (0-1),
+\code{eastward_wind} and \code{northward_wind} (m s-1; gefs4cast's files have these two swapped). Any
+other variable keeps its dynamical.org name and units.
+}

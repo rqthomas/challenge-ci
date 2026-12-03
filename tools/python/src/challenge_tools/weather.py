@@ -35,7 +35,9 @@ Usage (every mode writes a CSV; --variables takes any of the names `list` prints
   challenge weather history|forecast ... --hourly
       Hourly values instead of daily (see "Hourly values" below). Columns: site_id, latitude,
       longitude (of the grid cell used), [init_date, ensemble_member,] datetime, then one column per
-      variable (plain names only).
+      variable (plain names only). With --with-start (forecast), also the run's start time (hour 0):
+      instant variables' values at the start, and averages (short-wave scaled by the sun's angle in
+      the hour before the start) from the first step, as FLARE's gefs4cast stage files did.
 
 SITES is a CSV with site_id, latitude and longitude columns.
 
@@ -55,10 +57,11 @@ kind of variable (its step type in `list`), as FLARE's gefs4cast stage files did
             hours, so totals are unchanged; the value at a datetime is the average over the hour that
             ends then. Radiation and cloud cover are first turned into averages over each step: in
             GEFS they are averages over the last 6 hours at 00, 06, 12 and 18 UTC and the last 3
-            hours at 03, 09, 15 and 21 UTC. Short-wave radiation is then spread over the step's hours
+            hours at 03, 09, 15 and 21 UTC (kept within 0 and, for percentages, 100, which the
+            conversion can overshoot by rounding). Short-wave radiation is then spread over the step's hours
             with the sun's angle at the site (zero at night), keeping the step's average.
   min/max   (maximum_temperature_2m, minimum_temperature_2m): the step's value for each of its hours.
-Only hours with a step on each side are given.
+Only hours with a step on each side are given (and, with --with-start, the run's start time).
 
 Only the grid cells you ask for are downloaded, a few megabytes. Needs Python 3.11 or newer
 (zarr 3, icechunk) and the weather extra:
@@ -236,7 +239,9 @@ def interval_means(frame, names, ds, group):
             window = np.where(out["time"].dt.hour % 6 == 0, 6.0, 3.0)
             half = (window == 6) & (out["step_hours"] == 3)
             value = np.where(half, 2 * value - previous, value)
-            value = pd.Series(value, index=out.index)
+            # The difference can overshoot the variable's range a little (the stored values are rounded).
+            upper = 100 if ds[name].attrs.get("units") == "percent" else None
+            value = pd.Series(np.clip(value, 0, upper), index=out.index)
         out[name] = value.where(out["step_hours"].notna())
     return out
 
@@ -258,22 +263,26 @@ def cos_zenith(times, latitude, longitude):
     return np.clip(cz, 0, None)
 
 
-def to_hourly(frame, names, ds, group, latitude, longitude):
+def to_hourly(frame, names, ds, group, latitude, longitude, include_start=False):
     """Hourly values from native steps (see "Hourly values" in the module's help).
 
     `frame` has `group` columns, `time` and one column per variable, one row per step. Returns one row
     per group and hour strictly after the group's first step and up to its last, with `datetime`.
+    With `include_start`, also the first step's time: instant variables' values there, averages
+    from the first step (short-wave scaled by the sun's angle in the hour before it).
     """
     steps = interval_means(frame.sort_values(group + ["time"]), names, ds, group)
     pieces = []
     for key, part in (steps.groupby(group) if group else [((), steps)]):
         part = part.set_index("time")
-        hours = pd.date_range(part.index[0] + pd.Timedelta(hours=1), part.index[-1], freq="h")
-        if len(hours) == 0:
+        first = part.index[0] if include_start else part.index[0] + pd.Timedelta(hours=1)
+        hours = pd.date_range(first, part.index[-1], freq="h")
+        if len(hours) < 1 + include_start:
             continue
         out = pd.DataFrame(index=hours)
-        # The step each hour falls in: the first step time at or after the hour.
-        step_end = part.index[np.searchsorted(part.index.values, hours.values, side="left")]
+        # The step each hour falls in: the first step time at or after the hour (the start: the
+        # first step after it).
+        step_end = part.index[np.maximum(np.searchsorted(part.index.values, hours.values, side="left"), 1)]
         for name in names:
             kind = ds[name].attrs.get("step_type")
             if kind == "instant":
@@ -288,7 +297,10 @@ def to_hourly(frame, names, ds, group, latitude, longitude):
                 out[name] = part[name].reindex(step_end).values
         if SHORTWAVE in names:
             cz = cos_zenith(hours - pd.Timedelta(minutes=30), latitude, longitude)
-            weights = pd.Series(cz, index=hours).groupby(step_end).transform("mean").values
+            # Each step's mean sun angle over its own hours (not the start, which is outside it).
+            inside = hours > part.index[0]
+            weights = (pd.Series(cz[inside]).groupby(step_end[inside]).mean()
+                       .reindex(step_end).values)
             factor = np.divide(cz, weights, out=np.zeros_like(cz), where=weights > 0)
             out[SHORTWAVE] = out[SHORTWAVE].values * factor
         out = out.rename_axis("datetime").reset_index()
@@ -329,8 +341,9 @@ def history_hourly(sites, start, end, specs):
     return pd.concat(rows, ignore_index=True)
 
 
-def forecast_hourly(sites, init_date, horizon, specs, max_back=0):
-    """Hourly forecast of each ensemble member, for the hours after the run up to `horizon` days.
+def forecast_hourly(sites, init_date, horizon, specs, max_back=0, include_start=False):
+    """Hourly forecast of each ensemble member, for the hours after the run up to `horizon` days
+    (and the run's start time with `include_start`; see to_hourly()).
 
     Columns: site_id, latitude, longitude, init_date, ensemble_member, datetime, then the variables.
     Raises RunNotReady like forecast().
@@ -344,7 +357,8 @@ def forecast_hourly(sites, init_date, horizon, specs, max_back=0):
         frame = run.to_dataframe()[names].reset_index()
         frame["time"] = init + frame["lead_time"]
         frame = frame[["ensemble_member", "time"] + names]
-        table = to_hourly(frame, names, ds, ["ensemble_member"], float(run.latitude), float(run.longitude))
+        table = to_hourly(frame, names, ds, ["ensemble_member"], float(run.latitude), float(run.longitude),
+                          include_start)
         table = table[table["datetime"] <= init + pd.Timedelta(days=horizon)]
         table.insert(0, "init_date", init.strftime("%Y-%m-%d"))
         table.insert(0, "longitude", float(run.longitude))
@@ -377,6 +391,8 @@ def main(argv=None):
                              "if the run of --date is not complete (0: only that run)")
     parser.add_argument("--hourly", action="store_true",
                         help="hourly values instead of daily (history: --days days up to --date)")
+    parser.add_argument("--with-start", action="store_true",
+                        help="forecast --hourly: also the run's start time (hour 0)")
     parser.add_argument("--variables", nargs="+", default=["temperature_2m"],
                         help="variable names from `list`, optionally with :mean/:min/:max/:sum")
     args = parser.parse_args(argv)
@@ -395,7 +411,8 @@ def main(argv=None):
     else:
         try:
             if args.hourly:
-                result = forecast_hourly(sites, date, args.horizon, args.variables, args.max_back)
+                result = forecast_hourly(sites, date, args.horizon, args.variables, args.max_back,
+                                         args.with_start)
             else:
                 result = forecast(sites, date, args.horizon, args.variables, args.max_back)
         except RunNotReady as error:

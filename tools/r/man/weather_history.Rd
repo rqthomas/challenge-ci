@@ -22,6 +22,7 @@ weather_forecast(
   variables = "temperature_2m",
   max_back = 3,
   hourly = FALSE,
+  with_start = FALSE,
   python = tools_python()
 )
 
@@ -49,6 +50,9 @@ See \verb{challenge weather --help}.}
 
 \item{max_back}{Forecast: use an earlier run, up to this many days before \code{date}, if its run
 is not complete (0: only that run).}
+
+\item{with_start}{Hourly forecast: also the run's start time (hour 0), as FLARE's gefs4cast
+stage files had: instant variables' values then, averages from the first step.}
 }
 \value{
 A tibble.

@@ -137,6 +137,8 @@ cleanup_forecasts <- function(dry_run = TRUE, keep = 0, keep_days = 0, python = 
 #'   averages (precipitation, radiation, cloud cover) are averages over the hour ending at
 #'   `datetime`, with short-wave radiation shaped by the sun's angle. Plain variable names only.
 #'   See `challenge weather --help`.
+#' @param with_start Hourly forecast: also the run's start time (hour 0), as FLARE's gefs4cast
+#'   stage files had: instant variables' values then, averages from the first step.
 #' @inheritParams check_forecast
 #' @return A tibble.
 #' @export
@@ -148,9 +150,10 @@ weather_history <- function(sites, date, days = 365, variables = "temperature_2m
 #' @rdname weather_history
 #' @export
 weather_forecast <- function(sites, date, horizon = 30, variables = "temperature_2m", max_back = 3,
-                             hourly = FALSE, python = tools_python()) {
+                             hourly = FALSE, with_start = FALSE, python = tools_python()) {
   weather("forecast", sites, date, python,
-          c("--horizon", horizon, "--max-back", max_back, if (hourly) "--hourly"), variables)
+          c("--horizon", horizon, "--max-back", max_back, if (hourly) "--hourly",
+            if (hourly && with_start) "--with-start"), variables)
 }
 
 #' @rdname weather_history

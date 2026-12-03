@@ -19,6 +19,8 @@ The run dates written, invisibly.
 \description{
 For each run date (00 UTC run) not published yet, downloads the 35-day forecast at the sites
 from dynamical.org, makes it hourly and writes it as one partition of the \code{forecast_name}
-supporting dataset (\code{\link[=write_supporting_partitions]{write_supporting_partitions()}}). A run that is not complete in the dataset
+supporting dataset (\code{\link[=write_supporting_partitions]{write_supporting_partitions()}}). Like gefs4cast's stage 2, each run starts
+at hour 0 (the run's time: instant variables' values then, averages from the first step) and
+has 841 hours. A run that is not complete in the dataset
 yet (it completes at about 06:45 UTC the next day) is skipped with a message.
 }
