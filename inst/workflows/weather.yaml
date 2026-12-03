@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   run:
-    uses: eco4cast/challenge-ci/.github/workflows/_weather.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_weather.yaml@v0.2.0-rc.5
     with:
       dry_run: ${{ inputs.dry_run || false }}
       from: ${{ inputs.from || '' }}

@@ -30,7 +30,7 @@ env:
 
 jobs:
   config:
-    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_config.yaml@v0.2.0-rc.5
 
   dashboard:
     needs: config
@@ -90,6 +90,6 @@ jobs:
           # Back to the code, for the healthcheck step.
           git checkout --quiet "$code"
 
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+      - uses: rqthomas/challenge-ci/.github/actions/healthcheck@v0.2.0-rc.5
         with:
           name: dashboard

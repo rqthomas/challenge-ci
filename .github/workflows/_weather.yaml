@@ -50,7 +50,7 @@ env:
 
 jobs:
   config:
-    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_config.yaml@v0.2.0-rc.5
 
   daily:
     needs: config
@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+      - uses: rqthomas/challenge-ci/.github/actions/setup-challenge@v0.2.0-rc.5
 
       - name: Publish the GEFS weather
         run: Rscript -e 'challengeci::run_stage()' weather "$KIND"
@@ -81,7 +81,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - uses: eco4cast/challenge-ci/.github/actions/healthcheck@main
+      - uses: rqthomas/challenge-ci/.github/actions/healthcheck@v0.2.0-rc.5
         with:
           name: weather
 
@@ -149,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+      - uses: rqthomas/challenge-ci/.github/actions/setup-challenge@v0.2.0-rc.5
 
       - name: Publish the GEFS forecast runs
         run: Rscript -e 'challengeci::run_stage()' weather forecast "$FROM" "$TO"
@@ -179,7 +179,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+      - uses: rqthomas/challenge-ci/.github/actions/setup-challenge@v0.2.0-rc.5
 
       # $TO unquoted: empty means yesterday, so it is left out.
       - name: Publish the GEFS analysis
