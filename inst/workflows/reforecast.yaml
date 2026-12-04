@@ -21,9 +21,9 @@ on:
         type: boolean
         default: false
       rewrite:
-        description: With rebuild, rewrite only these files (train, eval and the scores stay as they are)
+        description: With rebuild, redo only these (train and eval stay as they are; baselines reruns the set's references)
         type: choice
-        options: ['', weather_history, weather_forecast, weather_forecast weather_history]
+        options: ['', weather_history, weather_forecast, weather_forecast weather_history, baselines]
         default: ''
 
 concurrency:

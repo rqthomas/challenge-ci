@@ -431,7 +431,7 @@ test_that("the weather history is the whole published analysis, and can be rewri
                train_md5)
   expect_equal(nrow(read_reforecast_scores(cfg, "lakes-v1")), nrow(scores_before))
   expect_error(build_reforecast(cfg, "lakes-v1", rebuild = TRUE, kinds = "eval"),
-               "Only the weather files")
+               "Only the weather files and the baselines")
 })
 
 test_that("a set can be limited to focal vertical positions", {
@@ -481,4 +481,36 @@ test_that("a set can be limited to focal vertical positions", {
   no_z <- cfg
   no_z$key_columns <- NULL
   expect_match(reforecast_problems(no_z)[["reforecasts$lakes-v1$positions"]], "no vertical positions")
+})
+
+
+test_that("a baseline added to a built set is run on its frozen packages, nothing else changes", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("score4cast")
+  cfg <- reforecast_cfg(references = list("climatology"))
+  cfg$target_groups$Lakes$baselines <- c(cfg$target_groups$Lakes$baselines,
+                                         list(list(model_id = "mean", method = "mean",
+                                                   schedule = "daily", args = list(n_members = 10))))
+  dir <- local_reforecast_run(cfg, daily_rows("2021-01-01", 1150))
+  suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1")))
+  train_path <- output_uri(reforecast_url(cfg, "lakes-v1", "train", as.Date("2024-02-01"), "remote"))
+  train_md5 <- tools::md5sum(train_path)
+  before <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_equal(unique(before$model_id), "climatology")
+
+  cfg$reforecasts[[1]]$references <- list("climatology", "mean")
+  later <- Sys.time() + 60
+  out <- suppressMessages(build_reforecast(cfg, "lakes-v1", rebuild = TRUE, kinds = "baselines",
+                                           now = later))
+  expect_equal(out$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  after <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_setequal(unique(after$model_id), c("climatology", "mean"))
+  expect_setequal(unique(format(as.Date(after$reference_datetime[after$model_id == "mean"]))),
+                  c("2024-02-01", "2024-02-08"))
+  # The packages are as they were; climatology was run again (a newer submission, the same scores).
+  expect_equal(tools::md5sum(train_path), train_md5)
+  summary <- summarize_reforecast(after, reforecast_sets(cfg)[[1]], n_boot = 20)$models
+  expect_equal(summary$coverage[summary$model_id == "mean"], 1)
+  expect_equal(summary$crps[summary$model_id == "climatology"],
+               summarize_reforecast(before, reforecast_sets(cfg)[[1]], n_boot = 20)$models$crps)
 })

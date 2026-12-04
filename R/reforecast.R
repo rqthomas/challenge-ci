@@ -605,7 +605,7 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
   invisible(purrr::list_rbind(rows))
 }
 
-#' Rewrite the weather files of a set's packages, and nothing else
+#' Rewrite the weather files of a set's packages, or rerun its baselines, and nothing else
 #'
 #' For a change in how the weather is packaged (for example the whole analysis instead of a year
 #' of it): the `weather_forecast` and/or `weather_history` files of every origin already built
@@ -614,17 +614,25 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
 #' no submission's score changes. Run by the `reforecast` stage with `rebuild` and the kinds,
 #' e.g. `reforecast build <id> rebuild weather_history`.
 #'
+#' With `"baselines"` in `kinds`, the set's `references` are run again on each origin's frozen
+#' train file and scored on its eval file (for example after adding a baseline to `references`):
+#' a new submission of each reference, which the summary takes as its latest. The packages are not
+#' rewritten.
+#'
 #' @inheritParams build_reforecast
 #' @return A tibble with one row per origin rewritten: `origin` and the rows of each file written.
 #' @export
 refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins = NULL,
                                      now = Sys.time()) {
-  allowed <- c("weather_forecast", "weather_history")
+  allowed <- c("weather_forecast", "weather_history", "baselines")
   bad <- setdiff(kinds, allowed)
   if (length(bad) > 0) {
-    cli::cli_abort(c("Only the weather files can be rewritten on their own, not {.val {bad}}.",
-                     "i" = "Train and eval files are frozen; a change to them makes a new set."))
+    why <- "Only the weather files and the baselines can be redone on their own, not {.val {bad}}."
+    frozen <- "Train and eval files are frozen; a change to them makes a new set."
+    cli::cli_abort(c(why, "i" = frozen))
   }
+  baselines <- "baselines" %in% kinds
+  kinds <- setdiff(kinds, "baselines")
   set <- reforecast_set(cfg, id)
   remote_connect(cfg, "main", anonymous = read_anonymously_without_key(cfg))
   built <- list_store_files(cfg, reforecast_url(cfg, id, "manifest", scheme = "remote"))
@@ -634,6 +642,17 @@ refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins
     origin <- as.Date(origin)
     manifest <- read_store_json(cfg, reforecast_url(cfg, id, "manifest", origin))
     if (is.null(manifest)) return(NULL)
+    if (baselines) {
+      # The references again, on the origin's own frozen train file, scored on its eval file: a
+      # new submission of each, which the summary uses (each model's latest per origin).
+      split <- list(train = read_store_parquet(cfg, reforecast_url(cfg, id, "train", origin)),
+                    eval = read_store_parquet(cfg, reforecast_url(cfg, id, "eval", origin)))
+      if (!is.null(split$train) && !is.null(split$eval)) {
+        run_reforecast_references(cfg, set, origin, split, now)
+        log_step("Reforecast {id}: origin {origin}: baselines {toString(set$references)} run")
+      }
+      if (length(kinds) == 0) return(tibble::tibble(origin = origin))
+    }
     weather <- reforecast_weather(cfg, set, origin)
     files <- list(weather_forecast = weather$forecast, weather_history = weather$history)[kinds]
     for (kind in kinds) {
@@ -1176,8 +1195,8 @@ write_reforecast_data <- function(cfg, out_dir, staged, now) {
 #' @inheritParams config_get
 #' @param ids Set ids; default every set.
 #' @param rebuild Build origins that are built already again.
-#' @param kinds With `rebuild`, rewrite only these files (`weather_forecast`, `weather_history`)
-#'   of the origins built; see [refresh_reforecast_files()].
+#' @param kinds With `rebuild`, redo only these for the origins built (`weather_forecast`,
+#'   `weather_history`, `baselines`); see [refresh_reforecast_files()].
 #' @return The origins built, by set, invisibly.
 #' @export
 run_reforecast <- function(cfg, ids = NULL, rebuild = FALSE, kinds = NULL) {

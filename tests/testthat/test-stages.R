@@ -68,3 +68,16 @@ test_that("run_each() gives a transiently failed item one more attempt, and only
   expect_error(suppressMessages(run_each("a", down, "Baselines")), "failed for \"a\"")
   expect_equal(runs, c("a", "a"))
 })
+
+test_that("the reforecast stage stops on a word that is not a set or an option, before building", {
+  cfg <- test_config()
+  cfg$reforecasts <- list(list(id = "s1", group = "Lakes", reference_dates = list("2024-02-01")))
+  called <- FALSE
+  local_mocked_bindings(read_config = function(...) cfg,
+                        run_reforecast = function(...) called <<- TRUE)
+  expect_error(run_stage(c("reforecast", "build", "s1", "rebuild", "baseline")),
+               "Not a reforecast set or an option")
+  expect_false(called)
+  run_stage(c("reforecast", "build", "s1", "rebuild", "weather_history"))
+  expect_true(called)
+})

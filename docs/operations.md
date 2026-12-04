@@ -760,6 +760,9 @@ the workflow is run with `rebuild`, which changes a published set: prefer a new 
 after changing `weather_history_days`), run it with `rebuild` and `rewrite: weather_history` (stage:
 `reforecast build <id> rebuild weather_history`, `refresh_reforecast_files()`): the weather files and the
 manifests are rewritten, and the train and eval files, the baselines and every score stay as they are.
+To add a baseline to a set already built, add it to the set's `references` and run with `rebuild` and
+`rewrite: baselines`: the references run again on each origin's frozen train file and are scored on its
+eval file, as a new submission of each; the packages are not rewritten.
 
 **Submitting.** A team puts forecast files under `reforecasts/<id>/` in its repository
 (`reforecast_path` in `challenge-model.yaml` changes the folder). The submissions stage splits each

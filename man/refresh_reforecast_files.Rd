@@ -2,7 +2,7 @@
 % Please edit documentation in R/reforecast.R
 \name{refresh_reforecast_files}
 \alias{refresh_reforecast_files}
-\title{Rewrite the weather files of a set's packages, and nothing else}
+\title{Rewrite the weather files of a set's packages, or rerun its baselines, and nothing else}
 \usage{
 refresh_reforecast_files(
   cfg,
@@ -35,4 +35,10 @@ are written again and their entries in the manifest replaced. The train and eval
 reference baselines and every score stay as they are, so a published set is not unfrozen and
 no submission's score changes. Run by the \code{reforecast} stage with \code{rebuild} and the kinds,
 e.g. \verb{reforecast build <id> rebuild weather_history}.
+}
+\details{
+With \code{"baselines"} in \code{kinds}, the set's \code{references} are run again on each origin's frozen
+train file and scored on its eval file (for example after adding a baseline to \code{references}):
+a new submission of each reference, which the summary takes as its latest. The packages are not
+rewritten.
 }

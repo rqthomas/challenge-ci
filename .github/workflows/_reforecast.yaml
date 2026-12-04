@@ -34,8 +34,8 @@ on:
         default: false
       rewrite:
         description: >-
-          With rebuild, rewrite only these files of the origins built (weather_history and/or
-          weather_forecast, space separated), leaving train, eval, baselines and scores as they are.
+          With rebuild, redo only these for the origins built (weather_history, weather_forecast,
+          baselines; space separated), leaving the train and eval files as they are.
         type: string
         default: ''
 

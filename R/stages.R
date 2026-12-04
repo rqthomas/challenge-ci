@@ -132,9 +132,17 @@ stage_runners <- list(
   reforecast = function(args) {
     cfg <- read_config()
     rebuild <- "rebuild" %in% args
-    # `rebuild weather_history` (or weather_forecast) rewrites only those files.
-    kinds <- intersect(args, c("weather_forecast", "weather_history"))
+    # `rebuild weather_history` (or weather_forecast, baselines) redoes only those.
+    kinds <- intersect(args, c("weather_forecast", "weather_history", "baselines"))
     ids <- setdiff(args, c("build", "rebuild", kinds))
+    # Every other word must be a set: a word this version does not know (a misspelt rewrite, say)
+    # must stop the run before anything is rebuilt, not be skipped into a full rebuild.
+    unknown <- setdiff(ids, names(reforecast_sets(cfg)))
+    if (length(unknown) > 0) {
+      cli::cli_abort(c("Not a reforecast set or an option: {.val {unknown}}.",
+                       "i" = "Sets: {.val {names(reforecast_sets(cfg))}}; options: rebuild,
+                              weather_history, weather_forecast, baselines."))
+    }
     run_reforecast(cfg, ids = if (length(ids) > 0) ids else NULL, rebuild = rebuild,
                    kinds = if (rebuild && length(kinds) > 0) kinds)
   },

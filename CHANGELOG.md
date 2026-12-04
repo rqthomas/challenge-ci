@@ -10,6 +10,9 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Add a baseline to a reforecast set already built.** `rewrite: baselines` (stage `reforecast build <id>
+  rebuild baselines`) runs the set's `references` again on each origin's frozen train file and scores them on
+  its eval file, without rewriting the packages: add the baseline to `references` first.
 - **Focal vertical positions in a reforecast set.** Optional `positions` in a `reforecasts` entry lists the
   positions it is about, each a `z` with its `z_ref`, optionally for one `site_id` or `variable` (VERA's focal
   depths: `{z: 1.6, z_ref: depth_m, site_id: fcre}`, `{z: 1.5, z_ref: depth_m, site_id: bvre}`). The train and
