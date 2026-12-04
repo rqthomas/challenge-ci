@@ -1,0 +1,37 @@
+# Trigger for the engine's reforecast workflow: builds the packages (train, eval and weather files
+# for each origin) of the config's `reforecasts` sets and scores their reference baselines. Copy
+# into .github/workflows/ of a challenge repository that has a `reforecasts` block; set the engine
+# version after @. Run it by hand when a set is added: a set is frozen once built. Teams'
+# reforecasts are scored by the submissions stage, so nothing here is scheduled.
+name: reforecast
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: read real data, write nothing (output kept as an artifact)'
+        type: boolean
+        default: false
+      reforecast_id:
+        description: The set to build (empty for every set)
+        type: string
+        default: ''
+      rebuild:
+        description: Build origins that are built already again (changes a published set)
+        type: boolean
+        default: false
+
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    uses: eco4cast/challenge-ci/.github/workflows/_reforecast.yaml@main
+    with:
+      dry_run: ${{ inputs.dry_run || false }}
+      reforecast_id: ${{ inputs.reforecast_id || '' }}
+      rebuild: ${{ inputs.rebuild || false }}
+    secrets:
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

@@ -74,12 +74,15 @@ check_forecast <- function(file, challenge = NULL, python = tools_python()) {
 #' @param challenge The challenge's configuration (a path or an address). Default: the one in
 #'   `challenge.yaml`.
 #' @param dry_run Check, but upload nothing (also when `DRY_RUN=true` in the environment).
+#' @param reforecast A reforecast set's id: the file is a reforecast of it, checked against the set
+#'   and uploaded under `reforecasts/<id>/` (see [reforecast_get()]).
 #' @inheritParams check_forecast
 #' @return `TRUE` if the file was uploaded (or would be, in a dry run), `FALSE` if not, invisibly.
 #' @export
-submit_forecast <- function(file, challenge = NULL, dry_run = FALSE, python = tools_python()) {
+submit_forecast <- function(file, challenge = NULL, dry_run = FALSE, reforecast = NULL,
+                            python = tools_python()) {
   args <- c("submit", shQuote(file), if (!is.null(challenge)) c("--challenge", shQuote(challenge)),
-            if (dry_run) "--dry-run")
+            if (dry_run) "--dry-run", if (!is.null(reforecast)) c("--reforecast", shQuote(reforecast)))
   invisible(run_challenge(args, python) == 0L)
 }
 
@@ -273,3 +276,54 @@ read_results <- function(kind, python, url, project_id, duration, variable, mode
   }
   tibble::as_tibble(nanoparquet::read_parquet(out))
 }
+
+#' Reforecasts: get one origin's files, and score forecasts against them
+#'
+#' A reforecast set is a list of past dates (origins) for which the challenge publishes, for each,
+#' the targets known then (`train`), the observations a forecast from then is scored on (`eval`),
+#' the GEFS weather forecast initialised then (`weather_forecast`) and the weather before it
+#' (`weather_history`). `reforecast_get()` runs `challenge reforecast get` and reads the files back;
+#' `reforecast_score()` runs `challenge reforecast score` (same formulas as the challenge) and
+#' returns the scored rows. Put the forecasts under `reforecasts/<id>/` in your repository to
+#' submit them. Needs pyarrow in the Python that has challenge-tools, and nanoparquet.
+#'
+#' @param id The set's id (the challenge's `reforecasts` block).
+#' @param origin The origin, a date.
+#' @param out Where to keep the files.
+#' @param files Forecast files or folders.
+#' @param reference A model to measure skill against (its forecast among `files`).
+#' @inheritParams check_forecast
+#' @return `reforecast_get()`: a list of tibbles named by kind (a kind the origin lacks is absent).
+#'   `reforecast_score()`: a tibble of scored rows.
+#' @export
+reforecast_get <- function(id, origin, out = "reforecast-data", python = tools_python()) {
+  if (!requireNamespace("nanoparquet", quietly = TRUE)) {
+    stop("Reading reforecast files needs the nanoparquet package: install.packages(\"nanoparquet\").",
+         call. = FALSE)
+  }
+  status <- run_challenge(c("reforecast", "get", shQuote(id), "--origin", format(as.Date(origin)),
+                            "--out", shQuote(out)), python)
+  if (status != 0L) stop("`challenge reforecast get` failed (status ", status, ").", call. = FALSE)
+  folder <- file.path(out, id, format(as.Date(origin)))
+  kinds <- c("train", "eval", "weather_forecast", "weather_history")
+  found <- kinds[file.exists(file.path(folder, paste0(kinds, ".parquet")))]
+  lapply(rlang_set_names(found), function(k) {
+    tibble::as_tibble(nanoparquet::read_parquet(file.path(folder, paste0(k, ".parquet"))))
+  })
+}
+
+#' @rdname reforecast_get
+#' @export
+reforecast_score <- function(id, files, reference = NULL, python = tools_python()) {
+  out <- tempfile(fileext = ".csv")
+  on.exit(unlink(out), add = TRUE)
+  status <- run_challenge(c("reforecast", "score", shQuote(id), shQuote(files),
+                            if (!is.null(reference)) c("--reference", shQuote(reference)),
+                            "--out", shQuote(out)), python)
+  if (status != 0L || !file.exists(out)) {
+    stop("`challenge reforecast score` failed (status ", status, ").", call. = FALSE)
+  }
+  readr::read_csv(out, show_col_types = FALSE, progress = FALSE)
+}
+
+rlang_set_names <- function(x) stats::setNames(x, x)

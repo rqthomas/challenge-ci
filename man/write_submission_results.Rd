@@ -35,6 +35,7 @@ a repository, \code{registered} or \code{registration_invalid}.
 dropped because they are not this challenge's.
 \item \code{rows_kept}, \code{rows_dropped}: how many rows of the file were stored and not
 (empty for a file that was not read).
+\item \code{stream}: \code{realtime}, or \code{reforecast} for a file under a model's reforecast folder.
 }
 
 A repository whose \code{challenge-model.yaml} cannot be read is reported under

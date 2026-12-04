@@ -730,6 +730,65 @@ lists what happened to each file (`processed`, `invalid` with the reason,
 `challenge-model.yaml` is missing or invalid is reported in
 `repo_<host>_<owner>_<name>.csv` until it is fixed.
 
+## Reforecasts
+
+A reforecast set (the config's `reforecasts` block) is a frozen list of past dates, *origins*, for
+which teams forecast using only what existed on each date: a test bed before real time. It is not a
+leak-proof contest (the observations are public); the check is afterwards: a model whose real-time
+skill falls below its reforecast skill is flagged on the Reforecasts page.
+
+**Building a set.** Run the `reforecast` workflow by hand (trigger: `inst/workflows/reforecast.yaml`;
+stage: `Rscript -e 'challengeci::run_stage()' reforecast build [id] [rebuild]`, `run_reforecast()`).
+For each origin not built yet it writes, under
+`<targets_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/`:
+
+| Folder | What | Rule |
+|---|---|---|
+| `train/origin=<d>/` | targets known at the origin | a row whose period `[datetime, datetime + duration)` ended and was published by the origin: `datetime + duration <= origin - latency_days` (latency mode), or the latest snapshot before the origin (snapshot mode) |
+| `eval/origin=<d>/` | what a forecast from the origin is scored on | `origin <= datetime <= origin + horizon`, from the targets as of `truth_as_of` |
+| `weather_forecast/origin=<d>/` | the GEFS run initialised at the origin | a copy of the `weather` stage's `gefs-forecast` partition (none for a challenge without `weather`, or before its backfill) |
+| `weather_history/origin=<d>/` | the GEFS analysis before the origin | `weather_history_days` of `gefs-analysis`, ending before the origin |
+| `manifest/origin=<d>.json` | how each file was cut | `as_of_method` (`latency` or `snapshot`, per origin), rows, first and last `datetime`, MD5 |
+
+Rows that straddle the origin, or ended before it but were not published yet, are in neither file
+(the split is `reforecast_split()`). Then the set's `references` (the group's baselines) are run on
+each origin's train file and scored on its eval file. A built origin is never written again unless
+the workflow is run with `rebuild`, which changes a published set: prefer a new id.
+
+**Submitting.** A team puts forecast files under `reforecasts/<id>/` in its repository
+(`reforecast_path` in `challenge-model.yaml` changes the folder). The submissions stage splits each
+repository's files into two streams before reading them: files under the reforecast folder are
+reforecasts of the set named by the next folder, never real time, even when the real-time `path` is the
+repository root; a real-time file carrying a `reforecast_id` column is refused. A reforecast must have a
+`reforecast_id` column naming its set in every row (both routes), matching the folder. It keeps the
+rows whose reference date is an origin and whose variable, duration and site are the set's, up to its
+horizon, and is scored on the spot against the eval files (`store_reforecast()`): one forecast file and
+one scores file per model, origin and submission, in `<forecasts_bucket>-reforecast/` and
+`<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest submission for
+each origin, and every one is kept. Reforecasts are not first-version-wins and use no units record. The
+submission results have `stream: reforecast`.
+
+Through the bucket (for models registered with `location: bucket`, such as the organizers' own): a key
+under `reforecasts/<id>/` in the submissions bucket is a reforecast of set `<id>` (`reforecast_key()`);
+`challenge submit FILE --reforecast <id>` checks the file against the set and uploads it there. The
+bucket's ownership rules apply as for real time; `submissions$min_reference_date` does not (a
+reforecast is for a past date by design), nor the old-format exemption.
+
+**The summary** (`summarize_reforecast()`, the dashboard's `data/reforecast/<id>.json`): coverage (the
+share of the cells the reference models scored that a model scored), mean CRPS and log score per origin
+and then across origins, skill against the first reference on the cells both scored, bootstrap intervals
+over origins, by horizon and by event. **The flag** (`reforecast_flags()`): for a model also forecasting
+in real time, the reforecast that counts is its latest submission for each origin made *before its first
+real-time forecast*; its real-time skill against the same reference, in the months of the year of the
+origins, at the set's horizons, is compared with the reforecast skill's interval once it has 30
+real-time reference dates.
+
+**Real-time lateness.** Set `submissions$max_late_days` so that a back-dated forecast pushed to the
+real-time folder is dropped (and pointed at `reforecasts/`) instead of being scored as real time.
+
+**Tools.** `challenge reforecast tasks ID`, `challenge reforecast get ID --origin DATE`,
+`challenge reforecast score ID FILES`; in R `reforecast_get()` and `reforecast_score()`.
+
 ## An organizers-only submissions bucket
 
 Organizers who run many models of their own (statistical baselines, weather driver

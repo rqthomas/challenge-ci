@@ -447,6 +447,12 @@ config_problems <- function(cfg) {
     add("error", "submissions$baselines_destination",
         paste0("must be one of ", paste(baseline_destinations, collapse = ", ")))
   }
+  late <- cfg$submissions$max_late_days
+  if (!is.null(late) && !(is.numeric(late) && length(late) == 1 && !is.na(late) && late >= 0)) {
+    add("error", "submissions$max_late_days", "must be a number of days, 0 or more")
+  }
+  reforecast <- reforecast_problems(cfg)
+  for (key in names(reforecast)) add("error", key, reforecast[[key]])
   settle <- cfg$dashboard$settle_days
   if (!is.null(settle) && !(is.numeric(settle) && length(settle) == 1 && !is.na(settle) &&
                               settle >= 0 && settle <= 30 && settle == round(settle))) {
@@ -682,6 +688,10 @@ config_problems <- function(cfg) {
         if (!is.null(info[[field]]) && !rlang::is_string(info[[field]])) {
           add("error", paste0(v_key, "$", field), "must be a single string")
         }
+      }
+      days <- info$latency_days
+      if (!is.null(days) && !(is.numeric(days) && length(days) == 1 && !is.na(days) && days >= 0)) {
+        add("error", paste0(v_key, "$latency_days"), "must be a number of days, 0 or more")
       }
       if (is.null(info$max_horizon)) {
         add("warning", v_key, "no max_horizon")

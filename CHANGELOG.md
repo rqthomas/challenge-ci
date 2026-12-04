@@ -10,6 +10,28 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Reforecasts: a test bed before real time.** A new optional `reforecasts` block lists sets of past
+  dates (origins). The new `reforecast` stage (manual workflow, trigger `inst/workflows/reforecast.yaml`)
+  builds, for each origin, a frozen package in `<targets_bucket>-reforecast/`: `train` (targets known at
+  the origin), `eval` (the observations scored), `weather_forecast` (the GEFS run initialised then, from
+  the `weather` stage's datasets), `weather_history` and a manifest; and scores the set's reference
+  baselines on it. The training cut is `latency` (new per-variable `group_vars$<v>$latency_days`),
+  `snapshot` or `auto` (`reforecast_split()`). Teams submit files under `reforecasts/<id>/` in their
+  repositories (`reforecast_path` in `challenge-model.yaml`), each row with a `reforecast_id` column naming
+  the set (required, on both routes); the submissions stage keeps those apart from
+  real time and scores them on arrival into `<forecasts_bucket>-reforecast/` and `<scores_bucket>-reforecast/`
+  (results gain a `stream` column). The dashboard gets a Reforecasts page (only with the block): coverage,
+  CRPS and skill with intervals, events, and a flag when a model's real-time skill falls below the skill
+  of the reforecasts it submitted before going live (`summarize_reforecast()`, `reforecast_flags()`).
+  Tools: `challenge reforecast tasks|get|score`, R `reforecast_get()`, `reforecast_score()`. `run_baseline()`
+  takes a `reference_date`.
+  Through the bucket too: a key under `reforecasts/<id>/` in the submissions bucket is a reforecast of
+  that set (`reforecast_key()`), and `challenge submit FILE --reforecast <id>` (R: `submit_forecast(...,
+  reforecast = )`) checks a file against the set and uploads it there.
+- **Real-time lateness guard.** Optional `submissions$max_late_days` drops real-time rows whose reference
+  date is that many days before they are published, so a back-dated forecast is not scored as real time;
+  `challenge check-forecast` reports them. Not set: no change.
+
 - **`columns: weather`** for a `supporting_data` entry: the Data page describes the `weather` stage's
   GEFS datasets with their own columns (`site_id, latitude, longitude, [reference_datetime,] datetime,
   family, parameter, variable, prediction`). `columns: forecasts` listed submission columns these files

@@ -4,7 +4,14 @@
 \alias{run_baseline}
 \title{Run one configured baseline}
 \usage{
-run_baseline(baseline, targets, vars, cfg, today = Sys.Date())
+run_baseline(
+  baseline,
+  targets,
+  vars,
+  cfg,
+  today = Sys.Date(),
+  reference_date = NULL
+)
 }
 \arguments{
 \item{baseline}{One entry of a group's \code{baselines} list.}
@@ -16,6 +23,9 @@ run_baseline(baseline, targets, vars, cfg, today = Sys.Date())
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
 \item{today}{The date the forecast is made.}
+
+\item{reference_date}{The forecast's reference date, for a forecast of a past date (a
+reforecast origin); default the one \code{\link[=reference_date_for]{reference_date_for()}} gives for \code{today}.}
 }
 \value{
 The forecast in the standard submission format, with the

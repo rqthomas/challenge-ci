@@ -413,7 +413,8 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
   # the old format (its missing columns are filled in from the name).
   named <- !is.na(info$model_id)
   if (!named) legacy <- FALSE
-  if (route == "bucket" && named) {
+  # A reforecast is for a past date by design: the minimum reference date is real time's.
+  if (route == "bucket" && named && !identical(context$stream, "reforecast")) {
     min_date <- config_get(cfg, "submissions", "min_reference_date", default = NA)
     if (!is.na(min_date) && as.Date(info$reference_datetime) < as.Date(min_date)) {
       return(skipped(paste("reference date before", min_date)))
@@ -466,11 +467,24 @@ process_submission <- function(path, cfg, out_dir, pub_datetime = Sys.time(),
     if (!is.na(own$note)) warned <- c(warned, own$note)
   }
 
+  # A reforecast (a file under the model's reforecast folder) goes its own way; a real-time
+  # file must not be one.
+  if (identical(context$stream, "reforecast")) {
+    return(process_reforecast_rows(fc, cfg, context$reforecast_id, model_id, warned,
+                                   pub_datetime))
+  }
+  if ("reforecast_id" %in% names(fc) && any(!is.na(fc$reforecast_id))) {
+    return(invalid(paste("the file has a reforecast_id: this is a reforecast; put it under",
+                         "reforecasts/<reforecast_id>/ in the repository"),
+                   paste(warned, collapse = "; ")))
+  }
+
   n_rows <- nrow(fc)
   none <- function(reason) {
     skipped(reason, model_id = model_id, rows_kept = 0L, rows_dropped = n_rows)
   }
-  filtered <- filter_forecast_rows(fc, cfg, context$rules %||% submission_rules(cfg))
+  filtered <- filter_forecast_rows(fc, cfg, context$rules %||% submission_rules(cfg),
+                                   pub_datetime = pub_datetime)
   notes <- c(warned, if (nrow(filtered$dropped) > 0) describe_dropped(filtered$dropped))
   if (nrow(filtered$forecast) == 0) {
     return(none(paste0("no rows for this challenge (", describe_dropped(filtered$dropped), ")")))
@@ -516,7 +530,12 @@ store_submission <- function(cfg, local, key, out_dir, time_stamp, context = lis
   outcome <- process_submission(local, cfg, out_dir,
                                 pub_datetime = context$pub_datetime %||% Sys.time(),
                                 context = context)
-  if (outcome$status == "processed") {
+  if (outcome$status == "processed" && isTRUE(outcome$reforecast)) {
+    scored <- store_reforecast(cfg, outcome$set, outcome$forecast,
+                               pub_datetime = outcome$pub_datetime)
+    outcome$reason <- paste0(outcome$reason, ", ", scored, " scored")
+    outcome$forecast <- NULL
+  } else if (outcome$status == "processed") {
     upload_dir(file.path(out_dir, "parquet"),
                bucket_uri(cfg, "forecasts_bucket", "parquet", scheme = "remote"))
     upload_dir(file.path(out_dir, "summaries"),
@@ -579,7 +598,8 @@ handle_submission <- function(cfg, state, key, source, sha, model_id, fetch, con
   })
   if (!downloaded) {
     return(results_row(key, model_id, source, sha, "unreadable", "download failed",
-                       results_name = results_name, file = file))
+                       results_name = results_name, file = file,
+                       stream = context$stream %||% "realtime"))
   }
   if (is.na(sha)) sha <- unname(tools::md5sum(local))
 
@@ -605,7 +625,8 @@ handle_submission <- function(cfg, state, key, source, sha, model_id, fetch, con
   results_row(key, model_id, source, sha, result$status, result$reason, warnings,
               results_name = results_name, file = file,
               rows_kept = result$rows_kept %||% NA_integer_,
-              rows_dropped = result$rows_dropped %||% NA_integer_)
+              rows_dropped = result$rows_dropped %||% NA_integer_,
+              stream = context$stream %||% "realtime")
 }
 
 # The stage ----------------------------------------------------------------------
@@ -809,9 +830,14 @@ process_bucket_submissions <- function(cfg, state) {
   todo <- ownership[ownership$action == "process", ]
   for (i in seq_len(nrow(todo))) {
     key <- todo$key[i]
-    context <- list(route = "bucket", name = key, legacy = !strict,
+    # A key under reforecasts/<id>/ is a reforecast of that set (never real time, never in the
+    # old format); see reforecast_key().
+    set_id <- reforecast_key(key)
+    context <- list(route = "bucket", name = key, legacy = !strict && is.na(set_id),
                     allowed = if (isTRUE(todo$registered[i])) todo$model_id[i],
-                    owner = if (is.na(todo$model_id[i])) owner)
+                    owner = if (is.na(todo$model_id[i])) owner,
+                    stream = if (is.na(set_id)) "realtime" else "reforecast",
+                    reforecast_id = set_id)
     etag <- unname(etag_of[key])
     has_etag <- !is.na(etag) && nzchar(etag)
     rows[[length(rows) + 1]] <- handle_submission(
@@ -863,7 +889,9 @@ process_repo_submissions <- function(cfg, state) {
     }
     context <- list(route = "repo", name = todo$path[i], legacy = FALSE,
                     allowed = todo$allowed[[i]], max_bytes = max_bytes,
-                    pub_datetime = if (is.na(committed)) NULL else committed)
+                    pub_datetime = if (is.na(committed)) NULL else committed,
+                    stream = todo$stream[i] %||% "realtime",
+                    reforecast_id = todo$reforecast_id[i] %||% NA_character_)
     fallback <- paste0("repo_", gsub("[^A-Za-z0-9_.-]", "_", repo))
     rows[[length(rows) + 1]] <- handle_submission(
       cfg, state, todo$key[i], source = repo, sha = sha, model_id = todo$model_id[i],

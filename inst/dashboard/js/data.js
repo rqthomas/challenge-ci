@@ -35,3 +35,5 @@ export const targets = (variableId) => load(`data/targets/${slug(variableId)}.js
 export const model = (modelId) => load(`data/models/${slug(modelId)}.json`, true);
 export const resultsIndex = () => load('data/results/index.json', true);
 export const results = (name) => load(`data/results/${slug(name)}.json`, true);
+export const reforecasts = () => load('data/reforecasts.json', true);
+export const reforecast = (id) => load(`data/reforecast/${slug(id)}.json`, true);

@@ -4,7 +4,12 @@
 \alias{filter_forecast_rows}
 \title{Keep the rows that belong to this challenge}
 \usage{
-filter_forecast_rows(fc, cfg, rules = submission_rules(cfg))
+filter_forecast_rows(
+  fc,
+  cfg,
+  rules = submission_rules(cfg),
+  pub_datetime = NULL
+)
 }
 \arguments{
 \item{fc}{Forecast with \code{variable}, \code{duration}, \code{site_id} and
@@ -14,6 +19,8 @@ filter_forecast_rows(fc, cfg, rules = submission_rules(cfg))
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 
 \item{rules}{From \code{\link[=submission_rules]{submission_rules()}}.}
+
+\item{pub_datetime}{When the forecast is published, for \code{submissions$max_late_days}.}
 }
 \value{
 A list with \code{forecast} (the rows kept) and \code{dropped}, a tibble of
@@ -27,6 +34,9 @@ rows. A row is dropped when
 challenge's, is kept: the label is how a file sends different data to two
 challenges that use the same site id);
 \item its \code{reference_datetime} is missing, or before \code{submissions$min_reference_date};
+\item its reference date is more than \code{submissions$max_late_days} days before \code{pub_datetime}
+(a forecast for a past date belongs in the challenge's reforecasts, not in real time;
+not checked when the setting or \code{pub_datetime} is missing);
 \item its variable and duration are not a combination the challenge forecasts;
 \item its site is not one of the sites of the group that forecasts them.
 }

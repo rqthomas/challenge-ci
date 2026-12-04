@@ -37,6 +37,7 @@ outside `A-Za-z0-9_.-` becomes `_`.
 | `targets/<id>.json` | The observations of one variable at every focal site, for the targets page. |
 | `models/<model>.json` | One model's registration and the variables it has scores for. |
 | `results/<name>.json`, `results/index.json` | What happened to each file a model submitted. Published unless `dashboard$publish_results: false`. |
+| `reforecasts.json`, `reforecast/<id>.json` | Only for a challenge with `reforecasts`: the sets (origins, variables, the addresses of their files) and, per set, the leaderboard, by horizon and event, and the comparison with real time (see below). |
 | `task.json`, `forecast.schema.json`, `croissant.json` | Machine-readable descriptions of the task, a forecast row and the targets, for ML pipelines and AI agents (see below). `llms.txt` is their map, at the site root. |
 | `variables.csv`, `sites.csv` | Not part of the contract: inputs of the pages that build tables in R. |
 
@@ -207,6 +208,31 @@ maps each name to `{sources[], last, models[]}` so a visitor can look up their
 repository (`github:owner/repo`) or a model id. These come from
 `<forecasts_bucket>/submission_results/` (see `write_submission_results()`).
 They list file names and reasons, never forecasts.
+
+### `reforecasts.json` and `reforecast/<id>.json`
+
+Written only when the config has `reforecasts` (`write_reforecast_data()`, `R/reforecast.R`).
+
+```text
+reforecasts.json   schema, updated,
+                   sets[] {id, title, group, variables[], sites[], horizon, as_of, origins[],
+                           references[], events[{name, dates[]}],
+                           files {train, eval, weather_forecast, weather_history, manifest},
+                           n_models}
+reforecast/<id>.json
+                   schema, id, title, updated, reference,
+                   models[] {model_id, reference, origins, coverage, crps, crps_interval[2], logs,
+                             skill, skill_interval[2], last_submitted,
+                             h {h[], crps[], skill[]},
+                             realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag}},
+                   events[] {event, model_id, crps, skill}
+```
+
+- `files` are folder addresses: each kind is a dataset partitioned by `origin`.
+- `models` are each model's latest submission for each origin, complete entries (`coverage` 1) first,
+  then by `crps`. Intervals are 95% bootstrap intervals over origins.
+- `realtime` is present for a model that also forecasts in real time; `flag` is `true` when its
+  real-time skill is below `reforecast_interval`, absent while it has too few real-time dates.
 
 ### `task.json`, `forecast.schema.json`, `croissant.json` and `llms.txt`
 

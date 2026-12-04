@@ -1,0 +1,358 @@
+# Reforecasts: the config, the train/eval split, the packages, intake, scoring and the summary.
+
+daily_rows <- function(from = "2024-01-01", days = 60, variable = "temperature", site = "AAAA",
+                       value = function(i) 10 + sin(i / 5)) {
+  i <- seq_len(days) - 1
+  tibble::tibble(project_id = "testcast", site_id = site,
+                 datetime = as.POSIXct(from, tz = "UTC") + 86400 * i, duration = "P1D",
+                 variable = variable, observation = value(i))
+}
+
+reforecast_cfg <- function(...) {
+  cfg <- test_config()
+  cfg$target_groups$Lakes$group_vars$temperature$latency_days <- 1
+  cfg$target_groups$Lakes$group_vars$oxygen$latency_days <- 1
+  entry <- list(
+    id = "lakes-v1", group = "Lakes", variables = list("temperature"), sites = list("AAAA"),
+    reference_dates = list("2024-02-01", "2024-02-08"), horizon = 5,
+    references = list("climatology")
+  )
+  # Each setting replaces the default whole (modifyList() would merge unnamed lists).
+  changes <- list(...)
+  for (name in names(changes)) entry[name] <- list(changes[[name]])
+  cfg$reforecasts <- list(entry)
+  cfg
+}
+
+test_that("origins come from a list or a rule", {
+  expect_equal(reforecast_origins(list("2024-01-08", "2024-01-01")),
+               as.Date(c("2024-01-01", "2024-01-08")))
+  expect_equal(reforecast_origins(list(from = "2024-01-01", to = "2024-01-29", every = "P14D")),
+               as.Date(c("2024-01-01", "2024-01-15", "2024-01-29")))
+  expect_length(reforecast_origins(list(from = "2024-01-01", to = "2024-12-31", every = "P1W")), 53)
+})
+
+test_that("the sets are read with their defaults", {
+  set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
+  expect_equal(set$origins, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(set$as_of, "latency")
+  expect_equal(set$references, "climatology")
+  expect_equal(reforecast_latency_days(reforecast_cfg(), set), c(temperature = 1))
+  defaults <- reforecast_sets(reforecast_cfg(variables = NULL, references = NULL,
+                                             horizon = NULL))[[1]]
+  expect_equal(defaults$variables, c("temperature", "oxygen"))
+  expect_equal(defaults$references, c("climatology", "persistenceRW"))
+  expect_equal(defaults$horizon, 35)
+})
+
+test_that("the config check reports wrong reforecast settings", {
+  expect_length(reforecast_problems(reforecast_cfg()), 0)
+  expect_equal(nrow(dplyr::filter(config_problems(reforecast_cfg()), grepl("reforecast", .data$key))),
+               0)
+  bad <- function(...) names(reforecast_problems(reforecast_cfg(...)))
+  expect_true("reforecasts$lakes-v1$variables" %in% bad(variables = list("salinity")))
+  expect_true("reforecasts$lakes-v1$horizon" %in% bad(horizon = 99))
+  expect_true("reforecasts$lakes-v1$as_of" %in% bad(as_of = "magic"))
+  expect_true("reforecasts$lakes-v1$truth_as_of" %in% bad(truth_as_of = "soon"))
+  expect_true("reforecasts$lakes-v1$reference_dates" %in% bad(reference_dates = NULL))
+  no_latency <- reforecast_cfg()
+  no_latency$target_groups$Lakes$group_vars$temperature$latency_days <- NULL
+  expect_match(reforecast_problems(no_latency)[["reforecasts$lakes-v1$as_of"]], "latency_days")
+  twice <- reforecast_cfg()
+  twice$reforecasts <- c(twice$reforecasts, twice$reforecasts)
+  expect_match(reforecast_problems(twice)[["reforecasts$lakes-v1"]], "twice")
+})
+
+test_that("the split keeps only what was published by the origin, and scores what follows", {
+  rows <- daily_rows("2024-01-01", 20)
+  s <- reforecast_split(rows, rows, as.Date("2024-01-10"), horizon = 3, latency_days = 1)
+  # The day of 2024-01-08 ends at 01-09 00:00, published a day later: the last one known.
+  expect_equal(max(s$train$datetime), as.POSIXct("2024-01-08", tz = "UTC"))
+  expect_equal(range(s$eval$datetime), as.POSIXct(c("2024-01-10", "2024-01-13"), tz = "UTC"))
+  # Without latency the day before the origin is known; never the origin's own day.
+  s0 <- reforecast_split(rows, rows, as.Date("2024-01-10"), horizon = 3, latency_days = 0)
+  expect_equal(max(s0$train$datetime), as.POSIXct("2024-01-09", tz = "UTC"))
+  # A weekly observation straddling the origin is in neither file.
+  weekly <- tibble::tibble(datetime = as.POSIXct(c("2024-01-01", "2024-01-08", "2024-01-15"),
+                                                 tz = "UTC"),
+                           duration = "P1W", variable = "v", observation = 1:3)
+  w <- reforecast_split(weekly, weekly, as.Date("2024-01-11"), horizon = 14, latency_days = 0)
+  expect_equal(w$train$observation, 1)
+  expect_equal(w$eval$observation, 3)
+  # Latency by variable, and a first training date.
+  both <- dplyr::bind_rows(rows, daily_rows("2024-01-01", 20, variable = "oxygen"))
+  by_var <- reforecast_split(both, both, as.Date("2024-01-10"), 3,
+                             latency_days = c(temperature = 1, oxygen = 3),
+                             train_from = as.Date("2024-01-03"))
+  last <- tapply(by_var$train$datetime, by_var$train$variable, max)
+  expect_equal(as.POSIXct(last[["oxygen"]], tz = "UTC", origin = "1970-01-01"),
+               as.POSIXct("2024-01-06", tz = "UTC"))
+  expect_equal(min(by_var$train$datetime), as.POSIXct("2024-01-03", tz = "UTC"))
+  # Missing observations are in neither.
+  rows$observation[rows$datetime == as.POSIXct("2024-01-11", tz = "UTC")] <- NA
+  expect_false(as.POSIXct("2024-01-11", tz = "UTC") %in%
+                 reforecast_split(rows, rows, as.Date("2024-01-10"), 3, 1)$eval$datetime)
+})
+
+test_that("addresses are in trees of their own", {
+  cfg <- reforecast_cfg()
+  url <- reforecast_url(cfg, "lakes-v1", "train", as.Date("2024-02-01"))
+  expect_match(url, "targets-reforecast/project_id=testcast/reforecast_id=lakes-v1/train/origin=2024-02-01/part-0.parquet$")
+  expect_match(reforecast_url(cfg, "lakes-v1", "manifest", as.Date("2024-02-01")),
+               "manifest/origin=2024-02-01.json$")
+  expect_match(reforecast_results_uri(cfg, "lakes-v1", "scores", "m", as.Date("2024-02-01")),
+               "^main/test-bucket/challenges/scores-reforecast/project_id=testcast/reforecast_id=lakes-v1/model_id=m/origin=2024-02-01$")
+})
+
+test_that("a repository's files are split into real-time and reforecast streams", {
+  tree <- tibble::tibble(
+    path = c("forecasts/a.csv", "reforecasts/lakes-v1/o1.csv", "reforecasts/x.csv",
+             "elsewhere/b.csv"),
+    type = "blob", sha = c("1", "2", "3", "4"))
+  models <- tibble::tibble(model_id = "m", path = "forecasts/", reforecast_path = "reforecasts/")
+  plan <- plan_repo_files(tree, models, "github.com/o/r")
+  expect_equal(plan$path, c("forecasts/a.csv", "reforecasts/lakes-v1/o1.csv"))
+  expect_equal(plan$stream, c("realtime", "reforecast"))
+  expect_equal(plan$reforecast_id, c(NA, "lakes-v1"))
+  # The real-time folder is the repository root: reforecast files are still not real time.
+  root <- plan_repo_files(tree, dplyr::mutate(models, path = ""), "github.com/o/r")
+  expect_equal(root$stream[root$path == "reforecasts/lakes-v1/o1.csv"], "reforecast")
+  expect_false("reforecasts/x.csv" %in% root$path)          # under the folder but not in a set
+  # A model registered before reforecasts has no reforecast_path: the default folder.
+  old <- plan_repo_files(tree, tibble::tibble(model_id = "m", path = "forecasts/"), "r")
+  expect_equal(old$stream, c("realtime", "reforecast"))
+})
+
+test_that("challenge-model.yaml takes a reforecast_path", {
+  text <- "challenge: testcast\nmodels:\n  - model_id: m\n    reforecast_path: past\n"
+  parsed <- parse_challenge_model(text, test_config())
+  expect_equal(parsed$models$reforecast_path, "past/")
+  default <- parse_challenge_model("challenge: testcast\nmodels:\n  - model_id: m\n", test_config())
+  expect_equal(default$models$reforecast_path, "reforecasts/")
+  bad <- parse_challenge_model("challenge: testcast\nmodels:\n  - model_id: m\n    reforecast_path: ../x\n",
+                               test_config())
+  expect_match(bad$problems$message, "reforecast_path")
+})
+
+test_that("real-time rows dated too long before publication are dropped when asked", {
+  cfg <- test_config()
+  fc <- example_forecast()
+  rules <- submission_rules(cfg)
+  later <- as.POSIXct("2024-03-20", tz = "UTC")
+  expect_equal(nrow(filter_forecast_rows(fc, cfg, rules, pub_datetime = later)$forecast),
+               nrow(fc))                                   # not set: no check
+  cfg$submissions$max_late_days <- 5
+  rules <- submission_rules(cfg)
+  out <- filter_forecast_rows(fc, cfg, rules, pub_datetime = later)
+  expect_equal(nrow(out$forecast), 0)
+  expect_match(out$dropped$reason, "belongs under reforecasts/")
+  on_time <- filter_forecast_rows(fc, cfg, rules, pub_datetime = as.POSIXct("2024-03-03", tz = "UTC"))
+  expect_equal(nrow(on_time$forecast), nrow(fc))
+  expect_equal(nrow(filter_forecast_rows(fc, cfg, rules)$forecast), nrow(fc))   # no pub time
+})
+
+test_that("a submitted reforecast keeps the set's rows and refuses what is not its", {
+  cfg <- reforecast_cfg()
+  fc <- example_forecast() |>
+    dplyr::mutate(reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                  datetime = .data$reference_datetime + 86400 * as.numeric(.data$datetime -
+                                                                              min(.data$datetime)) / 86400 + 86400)
+  # The reforecast_id column is required, in every row.
+  missing <- process_reforecast_rows(fc, cfg, "lakes-v1", "my-model")
+  expect_equal(missing$status, "invalid")
+  expect_match(missing$reason, "needs a reforecast_id column")
+  gaps <- dplyr::mutate(fc, reforecast_id = dplyr::if_else(dplyr::row_number() == 1, NA, "lakes-v1"))
+  expect_match(process_reforecast_rows(gaps, cfg, "lakes-v1", "my-model")$reason, "in every row")
+  fc$reforecast_id <- "lakes-v1"
+  out <- process_reforecast_rows(fc, cfg, "lakes-v1", "my-model")
+  expect_equal(out$status, "processed")
+  expect_true(all(out$forecast$site_id == "AAAA"))         # BBBB is not one of the set's sites
+  expect_match(out$warnings, "site is not one of the set's")
+  expect_equal(process_reforecast_rows(fc, cfg, "nope", "my-model")$status, "invalid")
+  named <- dplyr::mutate(fc, reforecast_id = "other")
+  expect_match(process_reforecast_rows(named, cfg, "lakes-v1", "my-model")$reason, "not the folder's")
+  off <- dplyr::mutate(fc, reference_datetime = as.POSIXct("2024-02-02", tz = "UTC"))
+  expect_equal(process_reforecast_rows(off, cfg, "lakes-v1", "my-model")$status, "skipped")
+})
+
+test_that("a real-time file carrying a reforecast_id is refused", {
+  skip_if_not_installed("duckdbfs")
+  cfg <- test_config()
+  path <- withr::local_tempfile(fileext = ".csv")
+  readr::write_csv(dplyr::mutate(example_forecast(), reforecast_id = "lakes-v1"), path)
+  out <- process_submission(path, cfg, withr::local_tempdir(),
+                            context = list(route = "repo", name = "f.csv"))
+  expect_equal(out$status, "invalid")
+  expect_match(out$reason, "this is a reforecast")
+})
+
+# A dry run on local files: the targets from a local parquet, nothing listed in the store.
+local_reforecast_run <- function(cfg, targets, env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = dir, .local_envir = env)
+  file <- file.path(dir, "targets.parquet")
+  arrow::write_parquet(targets, file)
+  local_mocked_bindings(targets_files = function(cfg, files) file,
+                        remote_files = function(path) tibble::tibble(path = character()),
+                        remote_connect = function(...) invisible(NULL), .env = env)
+  dir
+}
+
+test_that("a set is built, its baseline scored, a team's forecast scored, and summarised", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("score4cast")
+  cfg <- reforecast_cfg()
+  # Three years: climatology needs at least two values for each day of the year.
+  targets <- dplyr::bind_rows(daily_rows("2021-01-01", 1150),
+                              daily_rows("2021-01-01", 1150, site = "BBBB"))
+  dir <- local_reforecast_run(cfg, targets)
+  now <- as.POSIXct("2026-12-01 12:00:00", tz = "UTC")
+  built <- suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1", now = now)))
+  expect_equal(built$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(built$as_of_method, c("latency", "latency"))
+  expect_equal(built$eval, c(6, 6))                         # origin day plus 5 days, one site
+
+  manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
+                                                            as.Date("2024-02-01"), "remote")))
+  expect_equal(manifest$as_of_method, "latency")
+  expect_equal(manifest$files$train$last_datetime, "2024-01-30T00:00:00Z")
+  expect_true(manifest$files$weather_forecast$missing)       # the test config has no weather
+  train <- arrow::read_parquet(output_uri(reforecast_url(cfg, "lakes-v1", "train",
+                                                         as.Date("2024-02-01"), "remote")))
+  expect_true(all(train$site_id == "AAAA"))
+  expect_true(all(train$datetime < as.POSIXct("2024-01-31", tz = "UTC")))
+
+  # Built origins are not built again.
+  again <- suppressMessages(build_reforecast(cfg, "lakes-v1", now = now))
+  expect_equal(nrow(again), 0)
+
+  # A team's forecast: normal, centred on the truth for one origin.
+  set <- reforecast_sets(cfg)[["lakes-v1"]]
+  team <- tibble::tibble(
+    model_id = "team", reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+    datetime = as.POSIXct("2024-02-01", tz = "UTC") + 86400 * rep(0:5, each = 2),
+    duration = "P1D", site_id = "AAAA", variable = "temperature", family = "normal",
+    parameter = rep(c("mu", "sigma"), 6), prediction = rep(c(10.5, 0.5), 6))
+  team <- suppressMessages(standardize_forecast(team, cfg))
+  team$reference_date <- NULL
+  scored <- store_reforecast(cfg, set, team, pub_datetime = now + 3600)
+  expect_equal(scored, 6)
+
+  scores <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_setequal(unique(scores$model_id), c("climatology", "team"))
+  summary <- summarize_reforecast(scores, set, n_boot = 50)
+  m <- summary$models
+  expect_equal(m$coverage[m$model_id == "climatology"], 1)
+  expect_equal(m$coverage[m$model_id == "team"], 0.5)         # one origin of two
+  expect_true(is.finite(m$skill[m$model_id == "team"]))
+  expect_equal(m$skill[m$model_id == "climatology"], 0)
+
+  # A second submission replaces the first in the summary; both are kept.
+  store_reforecast(cfg, set, dplyr::mutate(team, prediction = ifelse(parameter == "mu", 50, 0.5)),
+                   pub_datetime = now + 7200)
+  scores <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_equal(length(unique(scores$pub_datetime[scores$model_id == "team"])), 2)
+  worse <- summarize_reforecast(scores, set, n_boot = 50)$models
+  expect_gt(worse$crps[worse$model_id == "team"], m$crps[m$model_id == "team"])
+
+  # Through the submissions stage: a file under reforecasts/lakes-v1/ is processed, stored and
+  # scored in the reforecast trees, and recorded as the reforecast stream.
+  file <- withr::local_tempfile(fileext = ".csv")
+  readr::write_csv(dplyr::mutate(team, model_id = "team2", reforecast_id = "lakes-v1",
+                                 reference_datetime = format(.data$reference_datetime, "%Y-%m-%d"),
+                                 datetime = format(.data$datetime, "%Y-%m-%d")), file)
+  context <- list(route = "repo", name = "reforecasts/lakes-v1/a.csv", stream = "reforecast",
+                  reforecast_id = "lakes-v1", pub_datetime = now + 9000,
+                  rules = submission_rules(cfg))
+  outcome <- suppressMessages(store_submission(cfg, file, "github.com/o/r/reforecasts/lakes-v1/a.csv",
+                                               withr::local_tempdir(), "x", context))
+  expect_equal(outcome$status, "processed")
+  expect_match(outcome$reason, "6 scored")
+  expect_true("team2" %in% read_reforecast_scores(cfg, "lakes-v1")$model_id)
+  # Nothing went to the real-time trees.
+  expect_false(dir.exists(file.path(dir, "main", "test-bucket", "challenges", "forecasts", "parquet")))
+
+  # The dashboard files.
+  staged <- list(`lakes-v1` = list(set = set, scores = scores, realtime = NULL))
+  out <- withr::local_tempdir()
+  write_reforecast_data(cfg, out, staged, now)
+  index <- jsonlite::read_json(file.path(out, "reforecasts.json"))
+  expect_equal(index$sets[[1]]$id, "lakes-v1")
+  expect_match(index$sets[[1]]$files$train, "/train/$")
+  board <- jsonlite::read_json(file.path(out, "reforecast", "lakes-v1.json"))
+  expect_setequal(vapply(board$models, `[[`, "", "model_id"), c("climatology", "team"))
+})
+
+test_that("a model whose real-time skill falls below its reforecast skill is flagged", {
+  set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
+  set$origins <- as.Date("2024-02-01") + 0:39
+  cell <- function(model, origin, crps, pub) {
+    tibble::tibble(model_id = model, site_id = "AAAA", variable = "temperature",
+                   reference_datetime = as.POSIXct(origin, tz = "UTC"),
+                   datetime = as.POSIXct(origin, tz = "UTC") + 86400, crps = crps, logs = 1,
+                   pub_datetime = as.POSIXct(pub, tz = "UTC"))
+  }
+  origins <- format(set$origins)
+  scores <- dplyr::bind_rows(
+    purrr::map(origins, \(o) cell("climatology", o, 2, "2026-01-01")),
+    purrr::map(origins, \(o) cell("leaky", o, 0.2, "2026-01-01")),
+    purrr::map(origins, \(o) cell("honest", o, 1.6, "2026-01-01"))
+  )
+  days <- format(as.Date("2026-02-01") + 0:39)
+  realtime <- dplyr::bind_rows(
+    purrr::map(days, \(d) cell("climatology", d, 2, d)),
+    purrr::map(days, \(d) cell("leaky", d, 1.9, d)),
+    purrr::map(days, \(d) cell("honest", d, 1.6, d))
+  )
+  flags <- reforecast_flags(scores, realtime, set, n_boot = 50)
+  expect_true(flags$flag[flags$model_id == "leaky"])
+  expect_false(flags$flag[flags$model_id == "honest"])
+  # Not enough real-time record yet: no verdict.
+  few <- reforecast_flags(scores, realtime, set, min_dates = 100, n_boot = 50)
+  expect_true(all(is.na(few$flag)))
+  # A reforecast submitted after going live does not count.
+  late <- dplyr::mutate(scores, pub_datetime = dplyr::if_else(
+    .data$model_id == "leaky", as.POSIXct("2026-06-01", tz = "UTC"), .data$pub_datetime))
+  expect_false("leaky" %in% reforecast_flags(late, realtime, set, n_boot = 50)$model_id)
+})
+
+test_that("the Reforecasts page is in the navigation only with reforecast sets", {
+  hrefs <- function(cfg) vapply(dashboard_nav(cfg), `[[`, "", "href")
+  expect_false("reforecasts.html" %in% hrefs(test_config()))
+  nav <- hrefs(reforecast_cfg())
+  expect_equal(match("reforecasts.html", nav), match("leaderboard.html", nav) + 1)
+})
+
+test_that("auto mode uses a snapshot from before the origin where there is one, else latency", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("score4cast")
+  cfg <- reforecast_cfg(as_of = "auto", references = list())
+  targets <- daily_rows("2021-01-01", 1150)
+  dir <- local_reforecast_run(cfg, targets)
+  # A snapshot taken on 2024-02-03: it knows rows to 2024-01-25 only, with an older value.
+  snapshot <- targets[targets$datetime <= as.POSIXct("2024-01-25", tz = "UTC"), ]
+  snapshot$observation[nrow(snapshot)] <- -99
+  snap_file <- file.path(dir, "snap.parquet")
+  arrow::write_parquet(snapshot, snap_file)
+  local_mocked_bindings(
+    group_snapshots = function(cfg, group) {
+      tibble::tibble(pub_date = as.Date("2024-02-03"), url = "snapshot-url")
+    },
+    read_store_parquet = function(cfg, url) {
+      if (identical(url, "snapshot-url")) arrow::read_parquet(snap_file) else NULL
+    })
+  built <- suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1")))
+  # 2024-02-01 is before the snapshot: latency; 2024-02-08 after it: the snapshot, exactly.
+  expect_equal(built$as_of_method, c("latency", "snapshot"))
+  train <- arrow::read_parquet(output_uri(reforecast_url(cfg, "lakes-v1", "train",
+                                                         as.Date("2024-02-08"), "remote")))
+  expect_equal(format(max(train$datetime), tz = "UTC"), "2024-01-25")
+  expect_equal(train$observation[nrow(train)], -99)          # the value as it was then
+  manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
+                                                            as.Date("2024-02-08"), "remote")))
+  expect_equal(manifest$snapshot_pub_date, "2024-02-03")
+  # Strict snapshot mode refuses an origin with no earlier snapshot.
+  strict <- reforecast_cfg(as_of = "snapshot", references = list())
+  expect_error(suppressMessages(build_reforecast(strict, "lakes-v1", rebuild = TRUE)),
+               "no snapshot before origin 2024-02-01")
+})

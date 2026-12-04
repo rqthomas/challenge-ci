@@ -7,11 +7,13 @@
 # The columns of one row of results, as run_submissions() builds them.
 results_row <- function(key, model_id, source, sha, status, reason, warnings = "",
                         file = key, results_name = model_id,
-                        rows_kept = NA_integer_, rows_dropped = NA_integer_) {
+                        rows_kept = NA_integer_, rows_dropped = NA_integer_,
+                        stream = "realtime") {
   tibble::tibble(key = key, model_id = model_id, file = file, source = source,
                  sha = sha, results_name = results_name, status = status,
                  reason = reason, warnings = warnings,
-                 rows_kept = as.integer(rows_kept), rows_dropped = as.integer(rows_dropped))
+                 rows_kept = as.integer(rows_kept), rows_dropped = as.integer(rows_dropped),
+                 stream = rep_len(stream, length(key)))
 }
 
 empty_results <- function() {
@@ -21,7 +23,7 @@ empty_results <- function() {
 
 # Columns kept in the published files.
 published_columns <- c("model_id", "file", "source", "sha", "first_seen",
-                       "status", "reason", "warnings", "rows_kept", "rows_dropped")
+                       "status", "reason", "warnings", "rows_kept", "rows_dropped", "stream")
 
 #' Publish what happened to each submitted file
 #'
@@ -42,6 +44,7 @@ published_columns <- c("model_id", "file", "source", "sha", "first_seen",
 #'   dropped because they are not this challenge's.
 #' * `rows_kept`, `rows_dropped`: how many rows of the file were stored and not
 #'   (empty for a file that was not read).
+#' * `stream`: `realtime`, or `reforecast` for a file under a model's reforecast folder.
 #'
 #' A repository whose `challenge-model.yaml` cannot be read is reported under
 #' `repo_<host>_<owner>_<name>.csv`, since it has no model id yet. So is a file in

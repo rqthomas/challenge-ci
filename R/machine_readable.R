@@ -149,6 +149,14 @@ task_json <- function(cfg, meta) {
       observations = paste("A forecast is scored when its observation is in the targets; rows",
                            "beyond a variable's `max_horizon_days` are dropped.")
     ),
+    reforecasts = if (length(cfg[["reforecasts"]]) > 0) {
+      list(index_url = site_address(cfg, "data/reforecasts.json"),
+           about = paste("Past dates with the data that existed on each (train), the observations",
+                         "scored (eval) and the weather forecast then: a test bed before real",
+                         "time. Submit under reforecasts/<id>/ with a reforecast_id column",
+                         "naming the set in every row."),
+           ids = as.list(vapply(cfg[["reforecasts"]], function(e) as.character(e$id), "")))
+    },
     tools = list(
       python = paste0("pip install \"challenge-tools[s3,parquet] @ ",
                       "git+https://github.com/rqthomas/challenge-ci#subdirectory=tools/python\""),
@@ -156,7 +164,8 @@ task_json <- function(cfg, meta) {
       commands = list(
         "challenge check-forecast FILE", "challenge score FILE --reference MODEL_ID",
         "challenge read-results scores|forecasts --variable V --model-id M --out FILE",
-        "challenge weather list|history|forecast", "challenge check-model", "challenge settings"
+        "challenge weather list|history|forecast", "challenge check-model", "challenge settings",
+        "challenge reforecast tasks|get|score ID ..."
       )
     )
   ))
@@ -386,6 +395,10 @@ llms_txt <- function(cfg, meta) {
          "variables, horizons, sites, format, deadline, data addresses, scoring, tools (JSON)"),
     link("Forecast row schema", "data/forecast.schema.json", "JSON Schema for one forecast row"),
     link("Instructions", "instructions.html", "how to build, check and submit a forecast"),
+    if (length(cfg[["reforecasts"]]) > 0) {
+      link("Reforecasts", "data/reforecasts.json",
+           "past dates with train, eval and weather files cut at each date: a test bed (JSON)")
+    },
     if (!is.null(example)) {
       paste0("- [Example submission](", example, "): a working repository, with an AGENTS.md")
     },

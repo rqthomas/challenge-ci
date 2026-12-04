@@ -247,3 +247,45 @@ test_that("the bucket flags must be true or false", {
   expect_setequal(p$key[grepl("submissions\\$bucket", p$key)],
                   c("submissions$bucket$public", "submissions$bucket$anonymous_access"))
 })
+
+test_that("a bucket file under reforecasts/<id>/ is a reforecast of that set", {
+  skip_if_not_installed("score4cast")
+  skip_if_not_installed("arrow")
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  deleted <- mock_run()
+  cfg <- run_cfg()
+  cfg$target_groups$Lakes$group_vars$temperature$latency_days <- 1
+  # Real time takes nothing this old; a reforecast is for a past date by design.
+  cfg$submissions$min_reference_date <- "2025-01-01"
+  cfg$reforecasts <- list(list(id = "lakes-v1", group = "Lakes", variables = list("temperature"),
+                               sites = list("AAAA"), reference_dates = list("2024-03-01"),
+                               horizon = 5, references = list()))
+  # The set's eval file for the origin, as the reforecast stage writes it.
+  eval_rows <- tibble::tibble(project_id = "testcast", site_id = "AAAA",
+                              datetime = as.POSIXct("2024-03-01", tz = "UTC") + 86400 * 0:5,
+                              duration = "P1D", variable = "temperature", observation = 11)
+  eval_path <- output_uri(reforecast_url(cfg, "lakes-v1", "eval", as.Date("2024-03-01"), "remote"))
+  arrow::write_parquet(eval_rows, eval_path)
+  key <- "reforecasts/lakes-v1/lakes-2024-03-01-bucket-model.csv"
+  testthat::local_mocked_bindings(
+    remote_files = function(path) tibble::tibble(key = key, etag = "e9"),
+    remote_download = function(remote, local) {
+      readr::write_csv(dplyr::mutate(example_forecast(), model_id = "bucket-model",
+                                     reforecast_id = "lakes-v1"), local)
+    }
+  )
+  res <- suppressMessages(run_submissions(cfg))
+  row <- res[!is.na(res$key) & res$key == key, ]
+  expect_equal(row$status, "processed")
+  expect_equal(row$stream, "reforecast")
+  expect_match(row$reason, "scored")
+  scores <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_equal(unique(scores$model_id), "bucket-model")
+  expect_true(all(scores$site_id == "AAAA"))
+  # Nothing reached the real-time trees, and the file left the bucket once recorded.
+  stored <- list.files(dry_run_dir(), "\\.parquet$", recursive = TRUE)
+  expect_false(any(grepl("/forecasts/parquet/", stored, fixed = TRUE)))
+  expect_equal(deleted(), basename(key))
+  expect_equal(reforecast_key(c(key, "lakes-2024-03-01-m.csv", "reforecasts/x.csv")),
+               c("lakes-v1", NA, NA))
+})

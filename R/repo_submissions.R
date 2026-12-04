@@ -102,7 +102,7 @@ parse_challenge_model <- function(text, cfg, strict = FALSE) {
     return(fail("`models` must be a list with at least one model"))
   }
 
-  known <- c("model_id", "path",
+  known <- c("model_id", "path", "reforecast_path",
              setdiff(names(registration_columns(cfg)), c("project_id", "model_id")))
   rows <- list()
   for (entry in entries) {
@@ -117,7 +117,13 @@ parse_challenge_model <- function(text, cfg, strict = FALSE) {
       add("error", paste0(id, ": `path` must be a folder inside the repository"))
       next
     }
-    values <- entry[setdiff(names(entry), c("model_id", "path"))]
+    reforecast_path <- entry$reforecast_path %||% "reforecasts/"
+    if (!rlang::is_string(reforecast_path) || grepl("(^|/)\\.\\.(/|$)", reforecast_path) ||
+          normalize_repo_folder(reforecast_path) == "") {
+      add("error", paste0(id, ": `reforecast_path` must be a folder inside the repository"))
+      next
+    }
+    values <- entry[setdiff(names(entry), c("model_id", "path", "reforecast_path"))]
     scalar <- vapply(values, function(v) length(v) == 1 && !is.list(v), logical(1))
     if (!all(scalar)) {
       add("error", paste0(id, ": ", paste(names(values)[!scalar], collapse = ", "),
@@ -133,7 +139,8 @@ parse_challenge_model <- function(text, cfg, strict = FALSE) {
     found <- model_answer_problems(answers, cfg, strict = strict)
     for (i in seq_len(nrow(found))) add(found$severity[i], paste0(id, ": ", found$message[i]))
     rows[[length(rows) + 1]] <- tibble::as_tibble(c(
-      list(model_id = id, path = normalize_repo_folder(path)),
+      list(model_id = id, path = normalize_repo_folder(path),
+           reforecast_path = normalize_repo_folder(reforecast_path)),
       answers
     ))
   }
@@ -153,7 +160,7 @@ yaml_answer <- function(value) {
 }
 
 empty_models <- function() {
-  tibble::tibble(model_id = character(), path = character())
+  tibble::tibble(model_id = character(), path = character(), reforecast_path = character())
 }
 
 # "forecasts", "./forecasts/" and "/forecasts" all become "forecasts/"; the
@@ -243,13 +250,38 @@ read_forecast_repos <- function(cfg) {
 #' @export
 plan_repo_files <- function(tree, models, repo, blocked = character(), max_files = Inf) {
   empty <- tibble::tibble(key = character(), path = character(), sha = character(),
-                          model_id = character(), allowed = list())
+                          model_id = character(), allowed = list(), stream = character(),
+                          reforecast_id = character())
   files <- tree[tree$type == "blob" & is_submission_file(tree$path), ]
   if (nrow(files) == 0) return(empty)
+  # A model registered before reforecasts has no reforecast folder: the default one.
+  folders <- if ("reforecast_path" %in% names(models)) models$reforecast_path else
+    rep("reforecasts/", nrow(models))
+  folders[is.na(folders)] <- "reforecasts/"
 
-  allowed <- lapply(files$path, function(p) {
+  # A file under a model's reforecast folder (`reforecasts/<set id>/...`) is a reforecast of
+  # that set, and never a real-time forecast, even when the real-time folder contains it.
+  reforecast_of <- lapply(files$path, function(p) {
+    models$model_id[vapply(folders, function(folder) {
+      startsWith(p, folder) && grepl("/", substring(p, nchar(folder) + 1), fixed = TRUE)
+    }, logical(1))]
+  })
+  set_id <- vapply(seq_along(files$path), function(i) {
+    if (length(reforecast_of[[i]]) == 0) return(NA_character_)
+    folder <- folders[match(reforecast_of[[i]][1], models$model_id)]
+    strsplit(substring(files$path[i], nchar(folder) + 1), "/", fixed = TRUE)[[1]][1]
+  }, character(1))
+  under_reforecasts <- vapply(files$path, function(p) any(startsWith(p, folders)), logical(1))
+  realtime <- lapply(seq_along(files$path), function(i) {
+    if (under_reforecasts[i]) return(character())
+    p <- files$path[i]
     models$model_id[vapply(models$path, function(folder) startsWith(p, folder), logical(1))]
   })
+  allowed <- lapply(seq_along(files$path), function(i) {
+    if (length(reforecast_of[[i]]) > 0) reforecast_of[[i]] else realtime[[i]]
+  })
+  files$stream <- ifelse(lengths(reforecast_of) > 0, "reforecast", "realtime")
+  files$reforecast_id <- set_id
   in_folder <- lengths(allowed) > 0
   files <- files[in_folder, ]
   allowed <- allowed[in_folder]
@@ -522,7 +554,8 @@ list_repo_submissions <- function(cfg, blocked, registry) {
   files <- dplyr::bind_rows(files)
   if (nrow(files) == 0) {
     files <- tibble::tibble(key = character(), path = character(), sha = character(),
-                            model_id = character(), allowed = list(), repo = character())
+                            model_id = character(), allowed = list(), stream = character(),
+                            reforecast_id = character(), repo = character())
   }
   list(files = files, registrations = registry$registrations, incomplete = incomplete)
 }

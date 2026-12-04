@@ -109,3 +109,23 @@ test_that("published results are asked for with the filters and read from parque
   scores <- read_forecasts(model_id = c("a", "b"), start = as.Date("2026-01-01"), python = script)
   expect_equal(scores$crps, 0.5)
 })
+
+test_that("reforecasts are got and scored through the Python command", {
+  fake <- fake_python_out("model_id,crps,logs\nm,0.5,1.2\n")
+  scores <- reforecast_score("s1", c("a.csv"), reference = "clim", python = fake$python)
+  expect_equal(scores$crps, 0.5)
+  expect_match(fake$args(), "-m challenge_tools reforecast score s1 a.csv --reference clim --out ", fixed = TRUE)
+  skip_if_not_installed("nanoparquet")
+  dir <- withr::local_tempdir()
+  folder <- file.path(dir, "s1", "2024-02-01")
+  dir.create(folder, recursive = TRUE)
+  nanoparquet::write_parquet(data.frame(observation = 1), file.path(folder, "train.parquet"))
+  got <- reforecast_get("s1", "2024-02-01", out = dir, python = fake_python(0)$python)
+  expect_named(got, "train")
+})
+
+test_that("a reforecast is submitted with --reforecast", {
+  fake <- fake_python(0)
+  expect_true(submit_forecast("f.parquet", reforecast = "s1", dry_run = TRUE, python = fake$python))
+  expect_equal(fake$args(), "-m challenge_tools submit f.parquet --dry-run --reforecast s1")
+})

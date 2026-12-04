@@ -125,6 +125,17 @@ def challenge_rules(source):
     return config["project_id"], allowed, (pd.Timestamp(minimum) if minimum else None)
 
 
+def too_late(d, config, now=None):
+    """Rows the challenge would refuse as real time: a reference date more than
+    `submissions: max_late_days` before now (when it would be published). None when not set."""
+    late = (config.get("submissions") or {}).get("max_late_days")
+    if late is None:
+        return None
+    today = (now or pd.Timestamp.now(tz="UTC")).normalize().tz_localize(None)
+    reference = pd.to_datetime(d["reference_datetime"], utc=True).dt.tz_localize(None).dt.normalize()
+    return reference < today - pd.Timedelta(days=float(late))
+
+
 def rows_kept(d, project_id, allowed, minimum):
     """Which rows of the forecast a challenge keeps, and why it drops the others."""
     reason = pd.Series("", index=d.index)
@@ -172,6 +183,11 @@ def main(argv=None):
             problems.append(f"{project_id}: the file has {len(d):,} rows; the challenge reads at "
                             f"most {int(max_rows):,} per file (split it into several files)")
         reason = rows_kept(d, project_id, allowed, minimum)
+        late = too_late(d, config)
+        if late is not None:
+            reason[late & (reason == "")] = (
+                "reference date too long ago for real time (a forecast for a past date belongs "
+                "under reforecasts/)")
         kept = int((reason == "").sum())
         print(f"{project_id}: keeps {kept} of {len(d)} rows")
         if kept == 0:

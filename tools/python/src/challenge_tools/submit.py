@@ -1,6 +1,7 @@
 """Upload a forecast file to a challenge's submissions bucket.
 
 Usage:  challenge submit forecasts/my_forecast.parquet [--challenge CONFIG] [--dry-run]
+        challenge submit my_reforecast.parquet --reforecast SET_ID [--dry-run]
 
 For the challenge's bucket route: the file is checked first (`challenge check-forecast`) and
 uploaded only if no problem is found, under its own name, to the challenge's
@@ -9,6 +10,11 @@ variables the challenge's configuration names (`credentials: submissions: {key_e
 by default AWS_ACCESS_KEY_SUBMISSIONS and AWS_SECRET_ACCESS_KEY_SUBMISSIONS). A challenge that
 does not read a bucket (`submissions: use_bucket: false`) is refused. With --dry-run (or
 DRY_RUN=true in the environment) the file is checked and nothing is uploaded.
+
+With --reforecast SET_ID the file is a reforecast (a forecast for past dates, see
+`challenge reforecast`): it is checked against the set (reference dates that are its origins, its
+variables) instead of the real-time rules, and uploaded under reforecasts/SET_ID/ in the bucket,
+which the challenge reads as that set's reforecasts.
 
 The challenge's submissions stage then reads the file, as it reads every submission; what it did
 with it is in its published results (`challenge cleanup` and the dashboard read them). Needs
@@ -29,8 +35,9 @@ DEFAULT_ENV = {"key_env": "AWS_ACCESS_KEY_SUBMISSIONS",
                "secret_env": "AWS_SECRET_ACCESS_KEY_SUBMISSIONS"}
 
 
-def destination(config, file):
-    """(endpoint, bucket, key) a file is uploaded to, from the challenge's configuration."""
+def destination(config, file, reforecast_id=None):
+    """(endpoint, bucket, key) a file is uploaded to, from the challenge's configuration; a
+    reforecast goes under reforecasts/<set id>/."""
     endpoint = config.get("submissions_endpoint")
     path = str(config.get("submissions_bucket") or "").strip("/")
     if not endpoint or not path:
@@ -38,6 +45,8 @@ def destination(config, file):
                  "submissions_bucket: it does not take uploads.")
     bucket, _, prefix = path.partition("/")
     name = Path(file).name
+    if reforecast_id:
+        name = f"reforecasts/{reforecast_id}/{name}"
     return endpoint, bucket, f"{prefix}/{name}" if prefix else name
 
 
@@ -59,6 +68,9 @@ def main(argv=None):
                         help="the challenge's challenge_configuration.yaml (path or https:// "
                              "address); default: the one in challenge.yaml")
     parser.add_argument("--dry-run", action="store_true", help="check, but upload nothing")
+    parser.add_argument("--reforecast", metavar="SET_ID",
+                        help="the file is a reforecast of this set: checked against it and "
+                             "uploaded under reforecasts/SET_ID/")
     args = parser.parse_args(argv)
     source = args.challenge or settings().get("config")
     if not source:
@@ -67,13 +79,20 @@ def main(argv=None):
     if (config.get("submissions") or {}).get("use_bucket") is False:
         sys.exit("This challenge does not read a submissions bucket: commit the file to your "
                  "registered repository instead.")
-    endpoint, bucket, key = destination(config, args.file)
+    endpoint, bucket, key = destination(config, args.file, args.reforecast)
 
-    try:
-        check_forecast.main([args.file, "--challenge", source])
-    except SystemExit as stop:
-        if stop.code:
+    if args.reforecast:
+        from .reforecast import check_reforecast
+        problems = check_reforecast(args.file, config, args.reforecast)
+        if problems:
+            print("PROBLEMS:\n- " + "\n- ".join(problems))
             sys.exit(f"Not uploaded: {args.file} has problems (above).")
+    else:
+        try:
+            check_forecast.main([args.file, "--challenge", source])
+        except SystemExit as stop:
+            if stop.code:
+                sys.exit(f"Not uploaded: {args.file} has problems (above).")
     dry = args.dry_run or os.environ.get("DRY_RUN", "").lower() == "true"
     if dry:
         print(f"dry run: would upload {args.file} to https://{endpoint}/{bucket}/{key}")

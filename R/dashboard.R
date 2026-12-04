@@ -217,8 +217,9 @@ stage_dashboard_data <- function(cfg, out_dir = file.path("dashboard", "data"),
     remote_connect(cfg, "main", anonymous = anonymous_reads(cfg))
     submissions <- stage_results(cfg, out_dir)
   }
+  reforecasts <- stage_reforecasts(cfg, inputs)
   write_dashboard_data(cfg, out_dir, now, inputs, observations, registered, stats, variables,
-                       conn, submissions = submissions)
+                       conn, submissions = submissions, reforecasts = reforecasts)
   readr::write_csv(variables, file.path(out_dir, "variables.csv"))
   readr::write_csv(dashboard_sites(cfg), file.path(out_dir, "sites.csv"))
   log_step("Dashboard: data written to {.path {out_dir}}")
@@ -241,7 +242,8 @@ dashboard_variables <- function(cfg, metadata = read_variable_metadata(cfg)) {
 # here, so tests can run it on local files.
 write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, registered, stats,
                                  variables = dashboard_variables(cfg),
-                                 conn = duckdbfs::cached_connection(), submissions = NULL) {
+                                 conn = duckdbfs::cached_connection(), submissions = NULL,
+                                 reforecasts = NULL) {
   settings <- dashboard_settings(cfg)
   sites <- plot_sites(cfg)
   baselines <- skill_baselines(cfg)
@@ -325,6 +327,7 @@ write_dashboard_data <- function(cfg, out_dir, now, inputs, observations, regist
   meta <- dashboard_meta(cfg, variables, baselines, stats, now, publish)
   write_dashboard_json(meta, file.path(out_dir, "meta.json"))
   write_machine_readable(cfg, meta, out_dir)
+  write_reforecast_data(cfg, out_dir, reforecasts, now)
   invisible(out_dir)
 }
 
@@ -634,7 +637,14 @@ dashboard_nav <- function(cfg, dir = NULL) {
     from_file <- if (!is.null(dir)) page_title(file.path(dir, sub("\\.html$", ".qmd", href)))
     list(href = href, title = p$title %||% from_file %||% named)
   })
-  c(dashboard_pages, extra)
+  pages <- dashboard_pages
+  # The Reforecasts page only for a challenge with reforecast sets, after the Leaderboard.
+  if (length(cfg[["reforecasts"]]) > 0) {
+    at <- which(vapply(pages, `[[`, "", "href") == "leaderboard.html")
+    pages <- append(pages, list(list(href = "reforecasts.html", title = "Reforecasts")),
+                    after = at)
+  }
+  c(pages, extra)
 }
 
 html_escape <- function(x) {

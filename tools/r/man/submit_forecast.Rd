@@ -8,6 +8,7 @@ submit_forecast(
   file,
   challenge = NULL,
   dry_run = FALSE,
+  reforecast = NULL,
   python = tools_python()
 )
 }
@@ -18,6 +19,9 @@ submit_forecast(
 \code{challenge.yaml}.}
 
 \item{dry_run}{Check, but upload nothing (also when \code{DRY_RUN=true} in the environment).}
+
+\item{reforecast}{A reforecast set's id: the file is a reforecast of it, checked against the set
+and uploaded under \verb{reforecasts/<id>/} (see \code{\link[=reforecast_get]{reforecast_get()}}).}
 
 \item{python}{The Python to use, see \code{\link[=tools_python]{tools_python()}}.}
 }

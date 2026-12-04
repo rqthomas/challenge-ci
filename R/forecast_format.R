@@ -284,7 +284,9 @@ submission_rules <- function(cfg) {
     dplyr::inner_join(sites, by = "group", relationship = "many-to-many") |>
     dplyr::distinct(.data$variable, .data$duration, .data$site_id)
   min_date <- config_get(cfg, "submissions", "min_reference_date", default = NA)
-  list(valid = valid, min_reference_date = as.Date(min_date))
+  late <- config_get(cfg, "submissions", "max_late_days", default = NA)
+  list(valid = valid, min_reference_date = as.Date(min_date),
+       max_late_days = as.numeric(late %||% NA))
 }
 
 #' Keep the rows that belong to this challenge
@@ -295,6 +297,9 @@ submission_rules <- function(cfg) {
 #'   challenge's, is kept: the label is how a file sends different data to two
 #'   challenges that use the same site id);
 #' * its `reference_datetime` is missing, or before `submissions$min_reference_date`;
+#' * its reference date is more than `submissions$max_late_days` days before `pub_datetime`
+#'   (a forecast for a past date belongs in the challenge's reforecasts, not in real time;
+#'   not checked when the setting or `pub_datetime` is missing);
 #' * its variable and duration are not a combination the challenge forecasts;
 #' * its site is not one of the sites of the group that forecasts them.
 #'
@@ -303,15 +308,20 @@ submission_rules <- function(cfg) {
 #'   [fill_legacy_columns()]).
 #' @inheritParams config_get
 #' @param rules From [submission_rules()].
+#' @param pub_datetime When the forecast is published, for `submissions$max_late_days`.
 #' @return A list with `forecast` (the rows kept) and `dropped`, a tibble of
 #'   `reason` and `n` for each reason rows were dropped.
 #' @export
-filter_forecast_rows <- function(fc, cfg, rules = submission_rules(cfg)) {
+filter_forecast_rows <- function(fc, cfg, rules = submission_rules(cfg), pub_datetime = NULL) {
   label <- rep(NA_character_, nrow(fc))
   if ("project_id" %in% names(fc)) label <- as.character(fc$project_id)
   reference <- lubridate::as_date(lubridate::as_datetime(fc$reference_datetime))
   too_early <- !is.na(rules$min_reference_date) & !is.na(reference) &
     reference < rules$min_reference_date
+  max_late <- rules$max_late_days %||% NA
+  published <- if (is.null(pub_datetime)) NA else as.Date(format(pub_datetime, tz = "UTC"))
+  too_late <- !is.na(max_late) & !is.na(published) & !is.na(reference) &
+    reference < published - max_late
   known <- paste(fc$variable, fc$duration, sep = "\r") %in%
     paste(rules$valid$variable, rules$valid$duration, sep = "\r")
   at_site <- paste(fc$variable, fc$duration, fc$site_id, sep = "\r") %in%
@@ -321,6 +331,8 @@ filter_forecast_rows <- function(fc, cfg, rules = submission_rules(cfg)) {
     !is.na(label) & label != cfg$project_id ~ "labelled for another challenge",
     is.na(reference) ~ "no reference_datetime",
     too_early ~ paste0("reference date before ", rules$min_reference_date),
+    too_late ~ paste0("reference date more than ", max_late, " days before the forecast was ",
+                      "published (a forecast for a past date belongs under reforecasts/)"),
     !known ~ "variable and duration are not forecast by this challenge",
     !at_site ~ "site is not one of this challenge's sites for the variable",
     .default = NA_character_

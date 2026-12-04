@@ -1,0 +1,71 @@
+# Build the packages of the challenge's reforecast sets (the config's `reforecasts` block): for each
+# origin not built yet, the train, eval and weather files and the manifest, then the reference
+# baselines scored on them. A set is frozen once built; `rebuild` builds every origin again.
+# Teams' reforecasts are scored by the submissions stage when they arrive, so this runs only when
+# a set is added or changed. See ?run_reforecast.
+#
+# Reusable: a challenge repository calls it from a short trigger workflow (see
+# inst/workflows/reforecast.yaml in the engine), passing the secrets declared below by name.
+name: reforecast
+
+on:
+  workflow_call:
+    # Declared so a challenge in another organization can pass them by name
+    # (`secrets: inherit` reaches only workflows of the caller's own organization).
+    secrets:
+      S3_ACCESS_KEY_ID:
+        description: Access key of the main store.
+        required: false
+      S3_SECRET_ACCESS_KEY:
+        description: Secret key of the main store.
+        required: false
+    inputs:
+      dry_run:
+        description: Read real data but write nothing to S3 and ping no healthcheck.
+        type: boolean
+        default: false
+      reforecast_id:
+        description: The set to build (empty for every set).
+        type: string
+        default: ''
+      rebuild:
+        description: Build origins that are built already again.
+        type: boolean
+        default: false
+
+env:
+  DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+  DRY_RUN_DIR: dry-run
+
+jobs:
+  config:
+    uses: eco4cast/challenge-ci/.github/workflows/_config.yaml@main
+
+  build:
+    needs: config
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    container:
+      image: ${{ needs.config.outputs.image }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      SET_ID: ${{ inputs.reforecast_id }}
+      REBUILD: ${{ inputs.rebuild && 'rebuild' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
+
+      - name: Build the reforecast packages
+        run: Rscript -e 'challengeci::run_stage()' reforecast build $SET_ID $REBUILD
+
+      - name: Keep the dry-run output
+        if: ${{ inputs.dry_run && !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: dry-run-reforecast
+          path: dry-run/
+          retention-days: 7
+          if-no-files-found: warn
