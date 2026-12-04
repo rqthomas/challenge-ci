@@ -81,10 +81,37 @@ function setCards(set, board, variable, pickVariable) {
       table(['Event', 'Model', 'CRPS', 'Skill'], eventRows))
     : null;
   const note = h('p', { class: 'small muted' },
-    'Reforecasts are a test bed: the observations they are scored on are public, so the results are self-reported. ',
+    'Reforecasts are a test bed. The challenge scores them, but it cannot verify how they were made: the observations they are scored on are public. ',
     'Real-time forecasts are the evaluation of record. The reforecast skill compared with real time is from each model’s ',
     'submissions made before its first real-time forecast, in the same months of the year.');
   return [about, leaderboard, events, note];
+}
+
+// What reforecasts are, and what part they play in the challenge.
+function about() {
+  const item = (title, ...text) => h('li', { style: 'margin-bottom:6px' }, h('strong', null, title), ' ', ...text);
+  return h('details', { class: 'card', open: true },
+    h('summary', { style: 'cursor:pointer;font-weight:600' }, 'About reforecasts: what they are for'),
+    h('ul', { class: 'small', style: 'margin:10px 0 0;padding-left:18px' },
+      item('A test bed before real time.',
+        'Real-time forecasts are scored only as observations arrive, so a model takes weeks or months to build a record. ',
+        'A reforecast set is a list of past dates (origins) for which a model can be run now and scored at once, on many seasons and conditions, ',
+        'to develop it, compare versions and choose settings before, or while, it forecasts in real time.'),
+      item('The same data a forecaster had then.',
+        'For each origin the challenge publishes the targets known at the origin (train), the NOAA GEFS weather forecast made at the origin and the weather before it, ',
+        'cut so that nothing after the origin is in them, and the observations a forecast from the origin is scored on (eval), frozen so that later revisions never change a score. ',
+        'The reference models (the challenge\'s baselines) are run on the same files, so skill is measured against what they could do with the same information.'),
+      item('Scored by the challenge, but not verified.',
+        'The challenge computes every reforecast score itself, on the frozen observations. What it cannot check is how a forecast was made: ',
+        'a real-time forecast is made before its observations exist, but a reforecast is made after them, from public data, so the challenge ',
+        'cannot prove that it used only what was known at its origin. That rests on the team. ',
+        'Reforecast results do not count on the real-time leaderboard; the real-time forecasts remain the challenge\'s evaluation.'),
+      item('Checked against real time.',
+        'For a model that also forecasts in real time, its real-time skill is compared with the skill of the reforecasts it submitted before it started forecasting in real time, ',
+        'in the same months of the year. A clear drop is flagged in the Real time column: a sign the reforecasts saw more than they should, or the model was tuned to them.'),
+      item('How to take part.',
+        'See the optional reforecast step on the ', h('a', { href: 'participate.html#reforecasts' }, 'Participate'), ' page: get an origin\'s files, ',
+        'run your model, put the files in reforecasts/<set id>/ with a reforecast_id column, and push. Each model\'s newest submission for an origin is the one shown.')));
 }
 
 export function init() {
@@ -117,7 +144,7 @@ export function init() {
     mount(root,
       h('h1', null, 'Reforecasts'),
       h('p', { class: 'page-lead' }, 'Forecasts made now for past dates, using only the data and the weather forecasts that existed on each date. Develop a model here, then forecast in real time.'),
-      picker, body);
+      about(), picker, body);
     await draw();
   });
 }

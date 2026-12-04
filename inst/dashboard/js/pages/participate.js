@@ -100,6 +100,42 @@ export function init() {
       },
     ];
 
+    // Optional: reforecasts, for a challenge that has reforecast sets.
+    const reforecasts = await data.reforecasts();
+    const sets = (reforecasts && reforecasts.sets) || [];
+    if (sets.length) {
+      const first = sets[0];
+      const list = sets.map((x, i) => [i ? ', ' : '', h('code', null, x.id)]);
+      steps.push({
+        title: 'Optional: try your model on past dates (reforecasts)', id: 'reforecasts',
+        body: [
+          h('p', { class: 'muted', style: 'margin:0 0 10px' },
+            'Before, or while, forecasting in real time you can test your model on ', h('strong', null, 'reforecasts'),
+            ': forecasts made now for past dates, using only the data and weather forecasts that existed on each date. ',
+            'For each past date (an ', h('em', null, 'origin'), ') the challenge publishes the targets known then, the NOAA GEFS forecast made then and the weather before it, ',
+            'already cut so that nothing after the origin is in them, and scores what you send against the observations that followed. Results appear within a day, ',
+            'not after weeks of real-time forecasting. This is optional and does not count on the real-time leaderboard.'),
+          h('p', { class: 'muted', style: 'margin:0 0 10px' }, `Reforecast set${sets.length > 1 ? 's' : ''}: `, list, '. ',
+            h('a', { href: 'reforecasts.html' }, 'See the sets, their files and their leaderboard →')),
+          h('pre', null, h('code', null, [
+            `challenge reforecast tasks ${first.id}                     # the origins`,
+            `challenge reforecast get ${first.id} --origin ${first.origins[0]}   # one origin's files`,
+            '# train your model on that origin\'s train and weather_history files only, forecast with its',
+            '# weather_forecast, and write the file with reference_datetime = the origin',
+            `challenge reforecast score ${first.id} reforecasts/${first.id}/   # scored as the challenge will`,
+            `challenge reforecast check reforecasts/${first.id}/*`,
+            github ? 'git add reforecasts/ && git push' : `challenge submit FILE --reforecast ${first.id}`,
+          ].join('\n'))),
+          h('ul', { class: 'small', style: 'margin:0;padding-left:18px' },
+            h('li', null, 'Put the files in ', h('code', null, 'reforecasts/<set id>/'), ' in your repository, never in ', h('code', null, 'forecasts/'),
+              ', with a ', h('code', null, 'reforecast_id'), ' column naming the set in every row.'),
+            h('li', null, 'Train each origin\'s model on that origin\'s files only. The real-time targets and the scored (eval) files contain the future: a model trained on them looks better on past dates than it can be.'),
+            h('li', null, 'Send a set again after changing your model: the newest submission for each origin is the one shown; earlier ones are kept.'),
+            example ? h('li', null, 'The ', h('a', { href: exampleUrl }, 'example submission'), ' has a reforecast script and a workflow that runs it.') : null),
+        ],
+      });
+    }
+
     const checkHost = h('div');
     if (meta.access.results_published) drawCheck(checkHost);
 

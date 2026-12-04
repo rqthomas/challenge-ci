@@ -10,6 +10,12 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Reforecasts on the dashboard pages.** The Participate page has an optional step for a challenge with
+  reforecast sets (what they are, the commands, the rules: `reforecasts/<id>/`, a `reforecast_id` column,
+  train on an origin's files only), and the Reforecasts page opens with "About reforecasts": a test bed before
+  real time, the same data a forecaster had then, scored by the challenge but not verified (so not the
+  evaluation of record), and
+  checked against real time.
 - **Add a baseline to a reforecast set already built.** `rewrite: baselines` (stage `reforecast build <id>
   rebuild baselines`) runs the set's `references` again on each origin's frozen train file and scores them on
   its eval file, without rewriting the packages: add the baseline to `references` first.
