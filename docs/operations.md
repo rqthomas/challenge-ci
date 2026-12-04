@@ -787,7 +787,8 @@ real-time reference dates.
 real-time folder is dropped (and pointed at `reforecasts/`) instead of being scored as real time.
 
 **Tools.** `challenge reforecast tasks ID`, `challenge reforecast get ID --origin DATE`,
-`challenge reforecast score ID FILES`; in R `reforecast_get()` and `reforecast_score()`.
+`challenge reforecast score ID FILES`, `challenge reforecast check FILES` (also run by `_check-submission.yaml` on
+changed files under `reforecasts/`); in R `reforecast_get()` and `reforecast_score()`.
 
 ## An organizers-only submissions bucket
 

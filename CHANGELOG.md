@@ -27,7 +27,9 @@ says exactly what to change.
   takes a `reference_date`.
   Through the bucket too: a key under `reforecasts/<id>/` in the submissions bucket is a reforecast of
   that set (`reforecast_key()`), and `challenge submit FILE --reforecast <id>` (R: `submit_forecast(...,
-  reforecast = )`) checks a file against the set and uploads it there.
+  reforecast = )`) checks a file against the set and uploads it there. `challenge reforecast check FILES` checks reforecast
+  files against their set (the folder `reforecasts/<id>/`), and the `_check-submission.yaml` workflow runs it on
+  changed files under `reforecasts/` (new input `reforecasts_folder`).
 - **Real-time lateness guard.** Optional `submissions$max_late_days` drops real-time rows whose reference
   date is that many days before they are published, so a back-dated forecast is not scored as real time;
   `challenge check-forecast` reports them. Not set: no change.

@@ -4,7 +4,8 @@
 #
 # Reusable: a submitting repository calls it from a short trigger workflow (see the example
 # submission's .github/workflows/check.yml), on pushes and pull requests that touch
-# challenge-model.yaml or forecasts/. It reads the challenge's own rules (challenge.yaml in the
+# challenge-model.yaml, forecasts/ or reforecasts/ (checked against their set with
+# `challenge reforecast check`). It reads the challenge's own rules (challenge.yaml in the
 # repository names the challenge), so one version serves every challenge. A problem fails the run;
 # a warning does not.
 name: check-submission
@@ -28,6 +29,10 @@ on:
         description: The folder of forecast files.
         type: string
         default: forecasts
+      reforecasts_folder:
+        description: The folder of reforecast files (reforecasts/<set id>/...).
+        type: string
+        default: reforecasts
 
 jobs:
   check:
@@ -73,3 +78,22 @@ jobs:
           done
           if [ -z "$files" ]; then echo "No forecast files changed."; fi
           exit $status
+
+      - name: Check the reforecast files that changed
+        if: ${{ inputs.check_forecasts }}
+        env:
+          FOLDER: ${{ inputs.reforecasts_folder }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          from="${BASE:-$BEFORE}"
+          if [ -z "$from" ] || [ "$from" = "0000000000000000000000000000000000000000" ]; then
+            files=$(git ls-files -- "$FOLDER")
+          else
+            files=$(git diff --name-only --diff-filter=AM "$from" HEAD -- "$FOLDER")
+          fi
+          files=$(echo "$files" | grep -E '\.(csv|csv\.gz|parquet)$' || true)
+          if [ -z "$files" ]; then echo "No reforecast files changed."; exit 0; fi
+          # The set is each file's folder (reforecasts/<set id>/...).
+          challenge reforecast check $files

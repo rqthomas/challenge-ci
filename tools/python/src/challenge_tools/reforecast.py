@@ -6,6 +6,8 @@ Usage:
                                                       one origin's train, eval and weather files
   challenge reforecast score ID FILE_OR_DIR [...] [--reference MODEL_ID] [--by-horizon]
                                                       score forecasts against the eval files
+  challenge reforecast check FILE [...]               check reforecast files before pushing them
+                                                      (the set is the folder: reforecasts/<ID>/...)
 
 A challenge lists its reforecast sets in the `reforecasts` block of its configuration (named in
 challenge.yaml). For each set and origin (a past reference date) it publishes four files, already
@@ -222,6 +224,34 @@ def cmd_score(args):
         print(table.to_string(index=False))
 
 
+def set_of(path):
+    """The set a file under reforecasts/<id>/ belongs to, or None."""
+    parts = Path(path).parts
+    for i, part in enumerate(parts[:-1]):
+        if part == "reforecasts" and i + 1 < len(parts) - 1:
+            return parts[i + 1]
+    return None
+
+
+def cmd_check(args):
+    cfg = config()
+    failed = False
+    for file in args.files:
+        set_id = args.id or set_of(file)
+        if not set_id:
+            print(f"{file}: not under reforecasts/<set id>/; give --id")
+            failed = True
+            continue
+        problems = check_reforecast(file, cfg, set_id)
+        if problems:
+            print(f"{file}: PROBLEMS:\n- " + "\n- ".join(problems))
+            failed = True
+        else:
+            print(f"{file}: no problems found")
+    if failed:
+        sys.exit(1)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="challenge reforecast", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -237,5 +267,8 @@ def main(argv=None):
     score.add_argument("--reference", metavar="MODEL_ID")
     score.add_argument("--by-horizon", action="store_true")
     score.add_argument("--out")
+    check = sub.add_parser("check", help="check reforecast files (the set is their folder)")
+    check.add_argument("files", nargs="+")
+    check.add_argument("--id", help="the set, when the files are not under reforecasts/<id>/")
     args = parser.parse_args(argv)
-    {"tasks": cmd_tasks, "get": cmd_get, "score": cmd_score}[args.command](args)
+    {"tasks": cmd_tasks, "get": cmd_get, "score": cmd_score, "check": cmd_check}[args.command](args)

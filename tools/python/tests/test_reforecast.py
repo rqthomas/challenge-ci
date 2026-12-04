@@ -109,3 +109,22 @@ def test_a_reforecast_is_checked_against_its_set(repo, capsys):
     assert reforecast.check_reforecast(str(repo / "f.csv"), cfg, "s1") == []
     rows.assign(reference_datetime="2024-03-01", datetime="2024-03-02").to_csv(repo / "g.csv", index=False)
     assert reforecast.check_reforecast(str(repo / "g.csv"), cfg, "s1") == ["s1 would keep none of the rows"]
+
+
+def test_check_finds_the_set_from_the_folder(repo, capsys):
+    cfg_file = repo / "challenge_configuration.yaml"
+    cfg_file.write_text(cfg_file.read_text() + (
+        "reforecasts:\n  - id: s1\n    reference_dates: [2024-02-01]\n"))
+    folder = repo / "reforecasts" / "s1"
+    folder.mkdir(parents=True)
+    rows = pd.DataFrame(dict(model_id="m", reference_datetime="2024-02-01", datetime="2024-02-02",
+                             duration="P1D", site_id="fcre", variable="temperature", family="normal",
+                             parameter=["mu", "sigma"], prediction=[1.0, 0.5], reforecast_id="s1"))
+    rows.to_csv(folder / "ok.csv", index=False)
+    rows.drop(columns="reforecast_id").to_csv(folder / "bad.csv", index=False)
+    assert reforecast.set_of("reforecasts/s1/a.csv") == "s1" and reforecast.set_of("forecasts/a.csv") is None
+    reforecast.main(["check", str(folder / "ok.csv")])
+    assert "no problems found" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        reforecast.main(["check", str(folder / "bad.csv")])
+    assert "needs a reforecast_id column" in capsys.readouterr().out
