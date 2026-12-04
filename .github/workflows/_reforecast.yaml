@@ -32,6 +32,12 @@ on:
         description: Build origins that are built already again.
         type: boolean
         default: false
+      rewrite:
+        description: >-
+          With rebuild, rewrite only these files of the origins built (weather_history and/or
+          weather_forecast, space separated), leaving train, eval, baselines and scores as they are.
+        type: string
+        default: ''
 
 env:
   DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
@@ -53,13 +59,14 @@ jobs:
       S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
       SET_ID: ${{ inputs.reforecast_id }}
       REBUILD: ${{ inputs.rebuild && 'rebuild' || '' }}
+      REWRITE: ${{ inputs.rewrite }}
     steps:
       - uses: actions/checkout@v6
 
       - uses: eco4cast/challenge-ci/.github/actions/setup-challenge@main
 
       - name: Build the reforecast packages
-        run: Rscript -e 'challengeci::run_stage()' reforecast build $SET_ID $REBUILD
+        run: Rscript -e 'challengeci::run_stage()' reforecast build $SET_ID $REBUILD $REWRITE
 
       - name: Keep the dry-run output
         if: ${{ inputs.dry_run && !cancelled() }}

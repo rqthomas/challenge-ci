@@ -638,9 +638,9 @@ dashboard_nav <- function(cfg, dir = NULL) {
     list(href = href, title = p$title %||% from_file %||% named)
   })
   pages <- dashboard_pages
-  # The Reforecasts page only for a challenge with reforecast sets, after the Leaderboard.
+  # The Reforecasts page only for a challenge with reforecast sets, after the Forecasts page.
   if (length(cfg[["reforecasts"]]) > 0) {
-    at <- which(vapply(pages, `[[`, "", "href") == "leaderboard.html")
+    at <- which(vapply(pages, `[[`, "", "href") == "forecasts.html")
     pages <- append(pages, list(list(href = "reforecasts.html", title = "Reforecasts")),
                     after = at)
   }
@@ -690,7 +690,32 @@ write_dashboard_shell <- function(cfg, dir, banner = FALSE) {
   footer <- fill_template(read_template("_footer.template"), contact = contact, source = source)
   writeLines(header, file.path(dir, "_header.html"), useBytes = TRUE)
   writeLines(footer, file.path(dir, "_footer.html"), useBytes = TRUE)
+  version_scripts(dir)
   invisible(dir)
+}
+
+# Gives every script of the site a version in its address (`js/data.js?v=<hash of its content>`),
+# so a browser never runs a new page module with an old shared one it has cached: GitHub Pages
+# lets browsers keep files for ten minutes, and a release that changed both used to break the
+# pages for that long. The modules import one another by plain relative paths; an import map in
+# the head of every page (`_head.html`, before any module runs) maps each to its versioned
+# address. The pages are all at the site root, so `./js/...` means the same file on every page.
+version_scripts <- function(dir) {
+  head_file <- file.path(dir, "_head.html")
+  scripts <- sort(list.files(file.path(dir, "js"), "[.]js$", recursive = TRUE))
+  if (length(scripts) == 0 || !file.exists(head_file)) return(invisible(NULL))
+  hashes <- substr(unname(tools::md5sum(file.path(dir, "js", scripts))), 1, 10)
+  entries <- sprintf('    "./js/%s": "./js/%s?v=%s"', scripts, scripts, hashes)
+  map <- c('<script type="importmap">', "{", '  "imports": {',
+           paste(entries, collapse = ",\n"), "  }", "}", "</script>")
+  head <- readLines(head_file, warn = FALSE)
+  # A classic script (shell.js) is not covered by the import map: version its tag itself.
+  for (i in seq_along(scripts)) {
+    head <- gsub(paste0('src="js/', scripts[i], '"'),
+                 paste0('src="js/', scripts[i], "?v=", hashes[i], '"'), head, fixed = TRUE)
+  }
+  writeLines(c(map, head), head_file, useBytes = TRUE)
+  invisible(head_file)
 }
 
 # Site-wide Quarto settings that come from the config. _quarto.yml lists this

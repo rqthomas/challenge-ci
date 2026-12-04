@@ -128,3 +128,13 @@ def test_check_finds_the_set_from_the_folder(repo, capsys):
     with pytest.raises(SystemExit):
         reforecast.main(["check", str(folder / "bad.csv")])
     assert "needs a reforecast_id column" in capsys.readouterr().out
+
+
+def test_only_the_sets_focal_positions_are_kept():
+    spec = {"positions": [{"z": 1.6, "z_ref": "depth_m", "site_id": "fcre"},
+                          {"z": 1.5, "z_ref": "depth_m", "site_id": "bvre"}]}
+    d = pd.DataFrame({"site_id": ["fcre", "fcre", "bvre", "bvre", "fcre"],
+                      "variable": "Temp_C_mean", "z": [1.6, 5.0, 1.5, 1.6, None],
+                      "z_ref": ["depth_m", "depth_m", "depth_m", "depth_m", None]})
+    assert reforecast.at_positions(d, spec).tolist() == [True, False, True, False, True]
+    assert reforecast.at_positions(d, {}).all()

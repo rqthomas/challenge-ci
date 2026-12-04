@@ -225,12 +225,16 @@ reforecast/<id>.json
                              skill, skill_interval[2], last_submitted,
                              h {h[], crps[], skill[]},
                              realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag}},
-                   events[] {event, model_id, crps, skill}
+                   events[] {event, model_id, crps, skill},
+                   variables[] {variable, models[] (as above), events[]}
 ```
 
 - `files` are folder addresses: each kind is a dataset partitioned by `origin`.
 - `models` are each model's latest submission for each origin, complete entries (`coverage` 1) first,
-  then by `crps`. Intervals are 95% bootstrap intervals over origins.
+  then by `crps`. `variables` has the same leaderboard for each of the set's variables (coverage and scores
+  against that variable's cells only, so a model of one variable ranks fully on it); the top-level
+  `models` and `events` are over all of the set's variables together. The page shows a variable's
+  leaderboard, the first by default, with "All variables" as a choice. Intervals are 95% bootstrap intervals over origins.
 - `realtime` is present for a model that also forecasts in real time; `flag` is `true` when its
   real-time skill is below `reforecast_interval`, absent while it has too few real-time dates.
 

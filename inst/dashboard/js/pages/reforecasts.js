@@ -40,8 +40,17 @@ function table(headers, rows) {
     h('tbody', null, rows)));
 }
 
-function setCards(set, board) {
-  const models = (board && board.models) || [];
+// The leaderboard shown: one variable's (its coverage and scores are measured against that variable's
+// cells only, so a model of one variable ranks fully on it), or all of the set's variables together.
+function view(board, variable) {
+  if (!board) return {};
+  if (variable === 'all') return board;
+  return (board.variables || []).find((v) => v.variable === variable) || {};
+}
+
+function setCards(set, board, variable, pickVariable) {
+  const shown = view(board, variable);
+  const models = shown.models || [];
   const files = Object.entries(set.files || {});
   const first = set.origins[0];
   const last = set.origins[set.origins.length - 1];
@@ -54,13 +63,18 @@ function setCards(set, board) {
     h('div', { class: 'small' }, 'Files of each origin: ',
       files.map(([kind, url], i) => [i ? ', ' : '', h('a', { href: safeUrl(url) }, kind)]),
       '. Or: ', h('code', null, `challenge reforecast get ${set.id} --origin ${first}`)));
+  const choices = ((board && board.variables) || []).map((v) => ({ value: v.variable, label: v.variable }));
+  if (choices.length > 1) choices.push({ value: 'all', label: 'All variables' });
   const leaderboard = h('div', { class: 'card flush' },
-    h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Leaderboard'),
+    h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, variable === 'all' ? 'Leaderboard: all variables' : `Leaderboard: ${variable}`),
       h('span', { class: 'small muted' }, 'each model’s latest submission for each origin; complete entries first, then by mean CRPS')),
+    choices.length > 1 ? h('div', { style: 'padding:0 16px 10px' }, chips(choices, variable, pickVariable)) : null,
+    variable === 'all' ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
+      'Coverage and scores over every variable of the set: a model of fewer variables has lower coverage here, and its scores mix fewer variables than the others’.') : null,
     models.length
       ? table(['Model', 'Coverage', 'CRPS', 'Skill', 'Real time', 'Last submitted'], models.map(modelRow))
       : h('p', { class: 'muted', style: 'padding:12px 16px' }, 'Nothing scored yet.'));
-  const eventRows = ((board && board.events) || []).map((e) => h('tr', null,
+  const eventRows = (shown.events || []).map((e) => h('tr', null,
     h('td', null, e.event), h('td', null, e.model_id), h('td', null, num(e.crps, 3)), h('td', null, skill(e.skill))));
   const events = eventRows.length
     ? h('div', { class: 'card flush' }, h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Events')),
@@ -81,7 +95,8 @@ export function init() {
       return;
     }
     const saved = readState();
-    const state = { set: index.sets.some((s) => s.id === saved.set) ? saved.set : index.sets[0].id };
+    const state = { set: index.sets.some((s) => s.id === saved.set) ? saved.set : index.sets[0].id,
+      variable: saved.variable };
     const body = h('div', { class: 'stack' });
     const picker = h('div');
 
@@ -92,7 +107,11 @@ export function init() {
       }
       const set = index.sets.find((s) => s.id === state.set);
       const board = await data.reforecast(set.id);
-      mount(body, ...setCards(set, board));
+      // A variable of this set (the one chosen before, if it is), else the set's first.
+      const known = ((board && board.variables) || []).map((v) => v.variable);
+      if (state.variable !== 'all' && !known.includes(state.variable)) state.variable = known[0] || 'all';
+      writeState(state);
+      mount(body, ...setCards(set, board, state.variable, (v) => { state.variable = v; draw(); }));
     }
 
     mount(root,

@@ -435,3 +435,28 @@ test_that("the default and priority variables reach meta.json, and are checked",
   cfg$dashboard$menu_max_variables <- 1
   expect_true("dashboard$menu_max_variables" %in% problems(cfg)$key)
 })
+
+test_that("every script gets a versioned address, so a cached old module never runs with a new one", {
+  dir <- withr::local_tempdir()
+  template <- system.file("dashboard", package = "challengeci", mustWork = TRUE)
+  file.copy(file.path(template, c("_head.html", "js")), dir, recursive = TRUE)
+  write_dashboard_shell(dashboard_test_config(), dir)
+  head <- paste(readLines(file.path(dir, "_head.html")), collapse = "\n")
+  expect_match(head, '<script type="importmap">', fixed = TRUE)
+  map <- jsonlite::fromJSON(sub("(?s).*<script type=\"importmap\">(.*?)</script>.*", "\\1", head,
+                                perl = TRUE))$imports
+  scripts <- list.files(file.path(dir, "js"), "[.]js$", recursive = TRUE)
+  expect_setequal(names(map), paste0("./js/", scripts))
+  hash <- substr(unname(tools::md5sum(file.path(dir, "js", "data.js"))), 1, 10)
+  expect_equal(map[["./js/data.js"]], paste0("./js/data.js?v=", hash))
+  expect_true("./js/pages/reforecasts.js" %in% names(map))
+  # The classic script in the head is versioned in its tag, after the map.
+  expect_match(head, 'src="js/shell.js?v=', fixed = TRUE)
+  expect_lt(regexpr("importmap", head), regexpr("shell.js", head))
+  # A change to a module changes its address.
+  cat("// changed\n", file = file.path(dir, "js", "data.js"), append = TRUE)
+  file.copy(file.path(template, "_head.html"), dir, overwrite = TRUE)
+  write_dashboard_shell(dashboard_test_config(), dir)
+  again <- paste(readLines(file.path(dir, "_head.html")), collapse = "\n")
+  expect_false(grepl(paste0("data.js?v=", hash), again, fixed = TRUE))
+})

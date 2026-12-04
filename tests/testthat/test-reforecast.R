@@ -320,7 +320,7 @@ test_that("the Reforecasts page is in the navigation only with reforecast sets",
   hrefs <- function(cfg) vapply(dashboard_nav(cfg), `[[`, "", "href")
   expect_false("reforecasts.html" %in% hrefs(test_config()))
   nav <- hrefs(reforecast_cfg())
-  expect_equal(match("reforecasts.html", nav), match("leaderboard.html", nav) + 1)
+  expect_equal(match("reforecasts.html", nav), match("forecasts.html", nav) + 1)
 })
 
 test_that("auto mode uses a snapshot from before the origin where there is one, else latency", {
@@ -355,4 +355,130 @@ test_that("auto mode uses a snapshot from before the origin where there is one, 
   strict <- reforecast_cfg(as_of = "snapshot", references = list())
   expect_error(suppressMessages(build_reforecast(strict, "lakes-v1", rebuild = TRUE)),
                "no snapshot before origin 2024-02-01")
+})
+
+test_that("the leaderboard is broken down by variable, so a model of one variable ranks fully on it", {
+  set <- reforecast_sets(reforecast_cfg(variables = list("temperature", "oxygen")))[["lakes-v1"]]
+  cell <- function(model, variable, day, crps) {
+    tibble::tibble(model_id = model, site_id = "AAAA", variable = variable,
+                   reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                   datetime = as.POSIXct("2024-02-01", tz = "UTC") + 86400 * day, crps = crps,
+                   logs = 1, pub_datetime = as.POSIXct("2026-01-01", tz = "UTC"))
+  }
+  scores <- dplyr::bind_rows(
+    cell("climatology", "temperature", 1:3, 2), cell("climatology", "oxygen", 1, 2),
+    cell("temp-only", "temperature", 1:3, 1))
+  board <- reforecast_set_json(list(), list(set = set, scores = scores, realtime = NULL),
+                               as.POSIXct("2026-12-01", tz = "UTC"))
+  coverage <- function(models, id) models[[which(vapply(models, `[[`, "", "model_id") == id)]]$coverage
+  # Over the whole set it misses the oxygen cell; on temperature it has every cell.
+  expect_equal(coverage(board$models, "temp-only"), 0.75)
+  expect_equal(vapply(board$variables, `[[`, "", "variable"), c("temperature", "oxygen"))
+  temperature <- board$variables[[1]]
+  expect_equal(coverage(temperature$models, "temp-only"), 1)
+  expect_equal(temperature$models[[1]]$model_id, "temp-only")       # complete, and the lower CRPS
+  oxygen <- board$variables[[2]]
+  expect_false("temp-only" %in% vapply(oxygen$models, `[[`, "", "model_id"))
+})
+
+test_that("the weather history is the whole published analysis, and can be rewritten on its own", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("score4cast")
+  cfg <- reforecast_cfg(train_from = "2022-01-01", references = list("climatology"))
+  cfg$weather <- list(sites = list("AAAA"), analysis_start = "2020-01-01")
+  dir <- local_reforecast_run(cfg, daily_rows("2021-01-01", 1150))
+  # The weather stage's analysis, a value a day, in year partitions (as it publishes them).
+  for (year in 2020:2024) {
+    hours <- seq(as.POSIXct(paste0(year, "-01-01"), tz = "UTC"),
+                 as.POSIXct(paste0(year, "-12-31"), tz = "UTC"), by = "day")
+    rows <- tibble::tibble(site_id = "AAAA", latitude = 1, longitude = 1, datetime = hours,
+                           family = "ensemble", parameter = 0, variable = "air_temperature",
+                           prediction = 280)
+    url <- supporting_data_url(cfg, "gefs-analysis", "PT1H", "parquet", partition = "year",
+                               value = year)
+    path <- file.path(dir, https_to_remote(cfg, url))
+    dir.create(dirname(path), recursive = TRUE)
+    arrow::write_parquet(rows, path)
+  }
+  suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1")))
+  history <- function(origin) {
+    arrow::read_parquet(output_uri(reforecast_url(cfg, "lakes-v1", "weather_history",
+                                                  as.Date(origin), "remote")))
+  }
+  # From train_from (2022) to the day before the origin, not a year.
+  h <- history("2024-02-01")
+  expect_equal(format(min(h$datetime), tz = "UTC"), "2022-01-01")
+  expect_equal(format(max(h$datetime), tz = "UTC"), "2024-01-31")
+  train_md5 <- tools::md5sum(output_uri(reforecast_url(cfg, "lakes-v1", "train",
+                                                       as.Date("2024-02-01"), "remote")))
+  scores_before <- read_reforecast_scores(cfg, "lakes-v1")
+
+  # A cap, applied by rewriting the weather history only.
+  capped <- reforecast_cfg(train_from = "2022-01-01", references = list("climatology"),
+                           weather_history_days = 30)
+  capped$weather <- cfg$weather
+  out <- suppressMessages(build_reforecast(capped, "lakes-v1", rebuild = TRUE,
+                                           kinds = "weather_history"))
+  expect_equal(out$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(nrow(history("2024-02-01")), 30)
+  manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
+                                                            as.Date("2024-02-01"), "remote")))
+  expect_equal(manifest$files$weather_history$rows, 30)
+  expect_equal(manifest$refreshed[[1]]$files[[1]], "weather_history")
+  # Train, eval and the scores are untouched.
+  expect_equal(tools::md5sum(output_uri(reforecast_url(cfg, "lakes-v1", "train",
+                                                       as.Date("2024-02-01"), "remote"))),
+               train_md5)
+  expect_equal(nrow(read_reforecast_scores(cfg, "lakes-v1")), nrow(scores_before))
+  expect_error(build_reforecast(cfg, "lakes-v1", rebuild = TRUE, kinds = "eval"),
+               "Only the weather files")
+})
+
+test_that("a set can be limited to focal vertical positions", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("score4cast")
+  cfg <- reforecast_cfg(
+    sites = list("AAAA", "BBBB"), references = list("climatology"),
+    positions = list(list(z = 1.6, z_ref = "depth_m", site_id = "AAAA"),
+                     list(z = 1.5, z_ref = "depth_m", site_id = "BBBB")))
+  cfg$key_columns <- c("z", "z_ref")
+  expect_length(reforecast_problems(cfg), 0)
+  set <- reforecast_sets(cfg)[["lakes-v1"]]
+  rows <- tibble::tibble(site_id = c("AAAA", "AAAA", "BBBB", "BBBB", "AAAA"),
+                         variable = "temperature", z = c(1.6, 5, 1.5, 1.6, NA),
+                         z_ref = c("depth_m", "depth_m", "depth_m", "depth_m", NA))
+  expect_equal(reforecast_at_positions(rows, set), c(TRUE, FALSE, TRUE, FALSE, TRUE))
+  # The packages hold the focal depths only; the baseline and its scores follow.
+  at <- function(site, z) dplyr::mutate(daily_rows("2021-01-01", 1150, site = site), z = z, z_ref = "depth_m")
+  dir <- local_reforecast_run(cfg, dplyr::bind_rows(at("AAAA", 1.6), at("AAAA", 5), at("BBBB", 1.5),
+                                                     at("BBBB", 9)))
+  suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1")))
+  train <- arrow::read_parquet(output_uri(reforecast_url(cfg, "lakes-v1", "train",
+                                                         as.Date("2024-02-01"), "remote")))
+  expect_setequal(paste(train$site_id, train$z), c("AAAA 1.6", "BBBB 1.5"))
+  scores <- read_reforecast_scores(cfg, "lakes-v1")
+  expect_setequal(paste(scores$site_id, scores$z), c("AAAA 1.6", "BBBB 1.5"))
+  # A submission's rows at other depths are dropped, with the reason.
+  fc <- example_forecast() |>
+    dplyr::mutate(reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                  datetime = as.POSIXct("2024-02-02", tz = "UTC"), z = 5, z_ref = "depth_m",
+                  reforecast_id = "lakes-v1")
+  focal <- dplyr::mutate(fc, z = dplyr::if_else(.data$site_id == "AAAA", 1.6, 1.5))
+  out <- process_reforecast_rows(dplyr::bind_rows(fc, focal), cfg, "lakes-v1", "my-model")
+  expect_equal(out$status, "processed")
+  expect_setequal(paste(out$forecast$site_id, out$forecast$z), c("AAAA 1.6", "BBBB 1.5"))
+  expect_match(out$warnings, "position \\(z, z_ref\\) is not one of the set's")
+
+  # Wrong settings are reported.
+  bad <- function(positions) {
+    cfg$reforecasts[[1]]$positions <- positions
+    reforecast_problems(cfg)[["reforecasts$lakes-v1$positions"]]
+  }
+  expect_match(bad(list(list(z = "deep", z_ref = "depth_m"))), "`z` must be a number")
+  expect_match(bad(list(list(z = 1))), "`z_ref` is required")
+  expect_match(bad(list(list(z = 1, z_ref = "up"))), "`z_ref` must be depth_m or height_m")
+  expect_match(bad(list(list(z = 1, z_ref = "depth_m", site_id = "CCCC"))), "not one of the set's sites")
+  no_z <- cfg
+  no_z$key_columns <- NULL
+  expect_match(reforecast_problems(no_z)[["reforecasts$lakes-v1$positions"]], "no vertical positions")
 })

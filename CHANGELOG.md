@@ -10,6 +10,23 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Focal vertical positions in a reforecast set.** Optional `positions` in a `reforecasts` entry lists the
+  positions it is about, each a `z` with its `z_ref`, optionally for one `site_id` or `variable` (VERA's focal
+  depths: `{z: 1.6, z_ref: depth_m, site_id: fcre}`, `{z: 1.5, z_ref: depth_m, site_id: bvre}`). The train and
+  eval files, the baselines, the scores and submissions keep only those rows (and rows with no position); the
+  config check reports a wrong entry. `reforecast_at_positions()`; `challenge reforecast check` applies it too.
+- **A reforecast's weather history is the whole past.** Each origin's `weather_history` file now holds the
+  published GEFS analysis from the set's `train_from` (or the `weather` stage's `analysis_start`) up to the
+  origin, not only the last year, so a model can train on every year of targets with matching weather.
+  `weather_history_days` is now an optional cap. To apply it to a set already built without changing its
+  train or eval files or any score, run the `reforecast` workflow with `rebuild` and `rewrite: weather_history`
+  (new `refresh_reforecast_files()`; stage `reforecast build <id> rebuild weather_history`).
+- **The dashboard's scripts have versioned addresses.** Each page's head has an import map giving every
+  module of `js/` an address with a hash of its content (`js/data.js?v=…`), and `shell.js` its own, so a
+  browser never runs a new page module with an old shared one from its cache (GitHub Pages lets browsers keep
+  files ten minutes: after a release a page could fail with "data.reforecasts is not a function" until then).
+  `version_scripts()`, run by `write_dashboard_shell()`. Nothing to change in a challenge.
+- The Reforecasts tab comes right after Forecasts.
 - **Reforecasts: a test bed before real time.** A new optional `reforecasts` block lists sets of past
   dates (origins). The new `reforecast` stage (manual workflow, trigger `inst/workflows/reforecast.yaml`)
   builds, for each origin, a frozen package in `<targets_bucket>-reforecast/`: `train` (targets known at

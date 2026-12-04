@@ -51,7 +51,9 @@ reforecast_origins <- function(dates) {
 #'
 #' Reads the config's `reforecasts` list and fills in the defaults: `sites` (the group's sites),
 #' `variables` (the group's), `horizon` (the smallest `max_horizon` of the variables), `as_of`
-#' (`latency`), `train_from` (none), `weather_history_days` (365), `references` (the group's
+#' (`latency`), `positions` (none: every position; see [reforecast_at_positions()]),
+#' `train_from` (none), `weather_history_days` (none: the whole published analysis
+#' from `train_from`, or from the `weather` stage's `analysis_start`), `references` (the group's
 #' baselines) and `events` (none). `reference_dates` (a list of dates, or `from`, `to` and
 #' `every`) become the `origins`.
 #'
@@ -77,8 +79,9 @@ reforecast_sets <- function(cfg) {
       as_of = e$as_of %||% "latency",
       train_from = if (is.null(e$train_from)) NULL else as.Date(e$train_from),
       truth_as_of = if (is.null(e$truth_as_of)) NULL else as.Date(e$truth_as_of),
-      weather_history_days = e$weather_history_days %||% 365,
+      weather_history_days = e$weather_history_days,
       references = references,
+      positions = reforecast_positions(e$positions),
       events = lapply(e$events %||% list(), function(ev) {
         list(name = ev$name, dates = as.Date(as.character(unlist(ev$dates))))
       })
@@ -163,6 +166,10 @@ reforecast_problems <- function(cfg) {
         }
       }
     }
+    position_problems <- reforecast_position_problems(e, cfg)
+    if (length(position_problems) > 0) {
+      add(paste0(key, "$positions"), paste(position_problems, collapse = "; "))
+    }
     for (field in c("train_from", "truth_as_of")) {
       value <- e[[field]]
       parsed <- suppressWarnings(as.Date(as.character(value %||% NA), optional = TRUE))
@@ -172,6 +179,39 @@ reforecast_problems <- function(cfg) {
     }
   }
   problems
+}
+
+# What is wrong with an entry's `positions`, as messages.
+reforecast_position_problems <- function(e, cfg) {
+  entries <- e$positions
+  if (is.null(entries)) return(character())
+  if (!is.list(entries) || !is.null(names(entries)) || length(entries) == 0) {
+    return("must be a list of positions, each with `z` (and `z_ref`, `site_id`, `variable`)")
+  }
+  rules <- position_rules(cfg)
+  if (!"z" %in% names(rules)) {
+    return("the challenge has no vertical positions (`key_columns: [z, z_ref]`)")
+  }
+  found <- character()
+  allowed_refs <- rules$z_ref$values
+  for (i in seq_along(entries)) {
+    p <- entries[[i]]
+    where <- paste0("position ", i, ": ")
+    z <- suppressWarnings(as.numeric(p$z))
+    if (length(z) != 1 || is.na(z)) found <- c(found, paste0(where, "`z` must be a number"))
+    if (is.null(p$z_ref)) {
+      found <- c(found, paste0(where, "`z_ref` is required with `z`"))
+    } else if (!is.null(allowed_refs) && !p$z_ref %in% allowed_refs) {
+      found <- c(found, paste0(where, "`z_ref` must be ", paste(allowed_refs, collapse = " or ")))
+    }
+    if (!is.null(e$sites) && !all(unlist(p$site_id) %in% unlist(e$sites))) {
+      found <- c(found, paste0(where, "`site_id` is not one of the set's sites"))
+    }
+    if (!is.null(e$variables) && !all(unlist(p$variable) %in% unlist(e$variables))) {
+      found <- c(found, paste0(where, "`variable` is not one of the set's variables"))
+    }
+  }
+  found
 }
 
 # A config holding only one reforecast entry (for checking that entry alone).
@@ -348,7 +388,51 @@ reforecast_split <- function(as_of_rows, truth_rows, origin, horizon, latency_da
 reforecast_rows <- function(rows, set) {
   rows <- rows[rows$variable %in% set$variables, , drop = FALSE]
   if (!is.null(set$sites)) rows <- rows[rows$site_id %in% set$sites, , drop = FALSE]
-  rows
+  rows[reforecast_at_positions(rows, set), , drop = FALSE]
+}
+
+# A set's focal positions: a list of `z` (required), `z_ref`, and optionally the `site_id` and the
+# `variable` the position is for (NULL when the set has none: every position).
+reforecast_positions <- function(entries) {
+  if (is.null(entries)) return(NULL)
+  lapply(entries, function(p) {
+    # A `z` that is not a number is reported by the config check, not here.
+    list(z = suppressWarnings(as.numeric(p$z)),
+         z_ref = if (!is.null(p$z_ref)) as.character(p$z_ref),
+         site_id = if (!is.null(p$site_id)) as.character(unlist(p$site_id)),
+         variable = if (!is.null(p$variable)) as.character(unlist(p$variable)))
+  })
+}
+
+#' Which rows are at a set's focal positions
+#'
+#' A set's `positions` lists the vertical positions it is about (for example a reservoir's focal
+#' depth), each a `z` with its `z_ref`, and optionally the `site_id` and `variable` it is for. A
+#' row with a position (`z`) is kept when it matches one of them (`z` compared at the
+#' position rules' 3 decimals); a row with no position (a variable measured without a depth) is
+#' always kept. A set without `positions` keeps every row.
+#'
+#' @param rows Target or forecast rows (`site_id`, `variable`, and `z`, `z_ref` when they have a
+#'   position).
+#' @param set A set from [reforecast_sets()].
+#' @return A logical vector, one value per row.
+#' @export
+reforecast_at_positions <- function(rows, set) {
+  if (is.null(set$positions) || !"z" %in% names(rows) || nrow(rows) == 0) {
+    return(rep(TRUE, nrow(rows)))
+  }
+  z <- round(suppressWarnings(as.numeric(rows$z)), 3)
+  z_ref <- rep(NA_character_, nrow(rows))
+  if ("z_ref" %in% names(rows)) z_ref <- as.character(rows$z_ref)
+  keep <- is.na(z)
+  for (p in set$positions) {
+    match <- !is.na(z) & z == round(p$z, 3)
+    if (!is.null(p$z_ref)) match <- match & z_ref %in% p$z_ref
+    if (!is.null(p$site_id)) match <- match & rows$site_id %in% p$site_id
+    if (!is.null(p$variable)) match <- match & rows$variable %in% p$variable
+    keep <- keep | match
+  }
+  keep
 }
 
 # The snapshots of a group: their pub_dates and https addresses, oldest first.
@@ -365,7 +449,9 @@ group_snapshots <- function(cfg, group) {
 }
 
 # The weather of an origin from the challenge's own `weather` datasets: the run initialised at
-# the origin, and the analysis in the `weather_history_days` before it. NULL each when the
+# the origin, and the analysis before it: from `train_from` (or the weather stage's
+# `analysis_start`),
+# or only the last `weather_history_days` days when the set caps it. NULL each when the
 # challenge has no `weather` block or the data are not published.
 reforecast_weather <- function(cfg, set, origin) {
   if (is.null(cfg$weather)) return(list(forecast = NULL, history = NULL))
@@ -374,7 +460,9 @@ reforecast_weather <- function(cfg, set, origin) {
   run_url <- supporting_data_url(cfg, s$forecast_name, "PT1H", "parquet",
                                  partition = "reference_date", value = format(origin))
   forecast <- read_store_parquet(cfg, run_url)
-  start <- origin - set$weather_history_days
+  # The whole past by default, so a model can train on every year of targets with its weather.
+  start <- if (!is.null(set$weather_history_days)) origin - set$weather_history_days else
+    max(set$train_from %||% as.Date(s$analysis_start), as.Date(s$analysis_start))
   years <- seq(as.integer(format(start, "%Y")), as.integer(format(origin, "%Y")))
   history <- purrr::map(years, function(y) {
     read_store_parquet(cfg, supporting_data_url(cfg, s$analysis_name, "PT1H", "parquet",
@@ -422,9 +510,16 @@ file_record <- function(rows, url, checksum) {
 #' @param origins Only these origins (dates); default all of the set's.
 #' @param rebuild Build origins that are built already again.
 #' @param now The time of the build (the default `truth_as_of`).
+#' @param kinds Rewrite only these files of origins already built (`"weather_forecast"`,
+#'   `"weather_history"`), leaving the train and eval files, the baselines and their scores as
+#'   they are; see [refresh_reforecast_files()]. `NULL` builds whole packages.
 #' @return A tibble with one row per origin built: `origin`, `as_of_method`, the rows of each file.
 #' @export
-build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys.time()) {
+build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys.time(),
+                             kinds = NULL) {
+  if (!is.null(kinds)) {
+    return(refresh_reforecast_files(cfg, id, kinds, origins = origins, now = now))
+  }
   set <- reforecast_set(cfg, id)
   origins <- if (is.null(origins)) set$origins else as.Date(origins)
   unknown <- setdiff(format(origins), format(set$origins))
@@ -508,6 +603,79 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
                    weather_history = records$weather_history$rows)
   })
   invisible(purrr::list_rbind(rows))
+}
+
+#' Rewrite the weather files of a set's packages, and nothing else
+#'
+#' For a change in how the weather is packaged (for example the whole analysis instead of a year
+#' of it): the `weather_forecast` and/or `weather_history` files of every origin already built
+#' are written again and their entries in the manifest replaced. The train and eval files, the
+#' reference baselines and every score stay as they are, so a published set is not unfrozen and
+#' no submission's score changes. Run by the `reforecast` stage with `rebuild` and the kinds,
+#' e.g. `reforecast build <id> rebuild weather_history`.
+#'
+#' @inheritParams build_reforecast
+#' @return A tibble with one row per origin rewritten: `origin` and the rows of each file written.
+#' @export
+refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins = NULL,
+                                     now = Sys.time()) {
+  allowed <- c("weather_forecast", "weather_history")
+  bad <- setdiff(kinds, allowed)
+  if (length(bad) > 0) {
+    cli::cli_abort(c("Only the weather files can be rewritten on their own, not {.val {bad}}.",
+                     "i" = "Train and eval files are frozen; a change to them makes a new set."))
+  }
+  set <- reforecast_set(cfg, id)
+  remote_connect(cfg, "main", anonymous = read_anonymously_without_key(cfg))
+  built <- list_store_files(cfg, reforecast_url(cfg, id, "manifest", scheme = "remote"))
+  done <- as.Date(sub(".*origin=([0-9-]{10})\\.json$", "\\1", built[grepl("\\.json$", built)]))
+  origins <- if (is.null(origins)) done else as.Date(origins)[as.Date(origins) %in% done]
+  rows <- purrr::map(as.list(sort(origins)), function(origin) {
+    origin <- as.Date(origin)
+    manifest <- read_store_json(cfg, reforecast_url(cfg, id, "manifest", origin))
+    if (is.null(manifest)) return(NULL)
+    weather <- reforecast_weather(cfg, set, origin)
+    files <- list(weather_forecast = weather$forecast, weather_history = weather$history)[kinds]
+    for (kind in kinds) {
+      data <- files[[kind]]
+      if (is.null(data)) {
+        manifest$files[[kind]] <- file_record(NULL)
+        next
+      }
+      checksum <- write_store_parquet(data, reforecast_url(cfg, id, kind, origin, "remote"))
+      manifest$files[[kind]] <- file_record(data, reforecast_url(cfg, id, kind, origin), checksum)
+    }
+    refreshed <- list(at = format_utc(now), files = as.list(kinds))
+    manifest$refreshed <- c(manifest$refreshed, list(refreshed))
+    path <- tempfile(fileext = ".json")
+    on.exit(unlink(path), add = TRUE)
+    jsonlite::write_json(purrr::compact(manifest), path, auto_unbox = TRUE, null = "null",
+                         digits = NA, pretty = TRUE)
+    upload_file(path, reforecast_url(cfg, id, "manifest", origin, scheme = "remote"))
+    log_step("Reforecast {id}: origin {origin}: {paste(kinds, collapse = ', ')} rewritten")
+    tibble::as_tibble(c(list(origin = origin),
+                        lapply(files, function(d) if (is.null(d)) 0L else nrow(d))))
+  })
+  invisible(purrr::list_rbind(purrr::compact(rows)))
+}
+
+# A JSON file of the main store by its https address (the dry-run copy first), or NULL.
+read_store_json <- function(cfg, url) {
+  remote <- https_to_remote(cfg, url)
+  if (is_dry_run() && !is.null(remote)) {
+    local <- file.path(dry_run_dir(), remote)
+    if (file.exists(local)) return(jsonlite::read_json(local))
+  }
+  if (anonymous_reads(cfg) || is.null(remote)) {
+    return(tryCatch(jsonlite::read_json(url), error = function(e) NULL))
+  }
+  local <- tempfile(fileext = ".json")
+  on.exit(unlink(local))
+  ok <- tryCatch({
+    remote_download(remote, local)
+    TRUE
+  }, error = function(e) FALSE)
+  if (ok) jsonlite::read_json(local) else NULL
 }
 
 # The set's reference baselines at one origin: each runs on the origin's train file (so it knows
@@ -658,6 +826,7 @@ process_reforecast_rows <- function(fc, cfg, id, model_id, warned = character(),
     !paste(fc$variable, fc$duration) %in% paste(vars$variable, vars$duration) ~
       "variable and duration are not the set's",
     !as.character(fc$site_id) %in% sites ~ "site is not one of the set's",
+    !reforecast_at_positions(fc, set) ~ "position (z, z_ref) is not one of the set's",
     .default = NA_character_
   )
   counts <- table(reason[!is.na(reason)])
@@ -922,26 +1091,23 @@ reforecast_index_json <- function(cfg, staged, now) {
       sites = if (!is.null(set$sites)) as.list(set$sites), horizon = set$horizon,
       as_of = set$as_of, origins = as.list(format(set$origins)),
       references = as.list(set$references), events = events, files = files,
+      positions = if (!is.null(set$positions)) lapply(set$positions, purrr::compact),
       n_models = if (!is.null(s$scores)) length(unique(s$scores$model_id)) else 0L
     ))
   })
   list(schema = dashboard_data_schema, updated = format_utc(now), sets = unname(sets))
 }
 
-# data/reforecast/<id>.json: the leaderboard, by horizon and event, and the real-time comparison.
-reforecast_set_json <- function(cfg, staged, now) {
-  set <- staged$set
-  scores <- staged$scores
-  base <- list(schema = dashboard_data_schema, id = set$id, title = set$title,
-               updated = format_utc(now), reference = set$references[1])
-  if (is.null(scores) || nrow(scores) == 0) return(c(base, list(models = list())))
+# One leaderboard (models and events) from a set of scores: all of a set's variables, or one.
+reforecast_board <- function(scores, realtime, set) {
+  if (is.null(scores) || nrow(scores) == 0) return(list(models = list()))
   summary <- summarize_reforecast(scores, set)
-  flags <- reforecast_flags(scores, staged$realtime, set)
+  flags <- reforecast_flags(scores, realtime, set)
   models <- purrr::map(seq_len(nrow(summary$models)), function(i) {
     m <- summary$models[i, ]
     f <- flags[flags$model_id == m$model_id, ]
     h <- summary$horizon[summary$horizon$model_id == m$model_id, ]
-    realtime <- if (nrow(f) > 0) {
+    realtime_cell <- if (nrow(f) > 0) {
       purrr::compact(list(
         skill = jnum(f$realtime_skill), dates = f$realtime_dates,
         reforecast_skill = jnum(f$reforecast_skill),
@@ -957,7 +1123,7 @@ reforecast_set_json <- function(cfg, staged, now) {
       skill_interval = jarr(c(m$skill_low, m$skill_high), 4),
       last_submitted = m$last_submitted,
       h = list(h = jarr(h$horizon), crps = jarr(h$crps, 4), skill = jarr(h$skill, 4)),
-      realtime = realtime
+      realtime = realtime_cell
     ))
   })
   events <- if (nrow(summary$events) > 0) {
@@ -966,7 +1132,27 @@ reforecast_set_json <- function(cfg, staged, now) {
       list(event = e$event, model_id = e$model_id, crps = jnum(e$crps), skill = jnum(e$skill))
     })
   }
-  c(base, purrr::compact(list(models = models, events = events)))
+  purrr::compact(list(models = models, events = events))
+}
+
+# data/reforecast/<id>.json: the leaderboard of each variable (coverage, scores and the real-time
+# comparison of a variable measured against that variable's cells only, so a model of one variable
+# ranks fully on it), and of all the set's variables together.
+reforecast_set_json <- function(cfg, staged, now) {
+  set <- staged$set
+  scores <- staged$scores
+  base <- list(schema = dashboard_data_schema, id = set$id, title = set$title,
+               updated = format_utc(now), reference = set$references[1])
+  if (is.null(scores) || nrow(scores) == 0) {
+    return(c(base, list(models = list(), variables = list())))
+  }
+  realtime <- staged$realtime
+  scored <- intersect(set$variables, unique(scores$variable))
+  by_variable <- purrr::map(scored, function(v) {
+    rt <- if (!is.null(realtime) && nrow(realtime) > 0) realtime[realtime$variable == v, ]
+    c(list(variable = v), reforecast_board(scores[scores$variable == v, ], rt, set))
+  })
+  c(base, reforecast_board(scores, realtime, set), list(variables = by_variable))
 }
 
 # Write the reforecast files of the dashboard's data folder.
@@ -990,14 +1176,17 @@ write_reforecast_data <- function(cfg, out_dir, staged, now) {
 #' @inheritParams config_get
 #' @param ids Set ids; default every set.
 #' @param rebuild Build origins that are built already again.
+#' @param kinds With `rebuild`, rewrite only these files (`weather_forecast`, `weather_history`)
+#'   of the origins built; see [refresh_reforecast_files()].
 #' @return The origins built, by set, invisibly.
 #' @export
-run_reforecast <- function(cfg, ids = NULL, rebuild = FALSE) {
+run_reforecast <- function(cfg, ids = NULL, rebuild = FALSE, kinds = NULL) {
   sets <- reforecast_sets(cfg)
   if (length(sets) == 0) cli::cli_abort("The config has no {.field reforecasts}.")
   ids <- ids %||% names(sets)
   built <- list()
-  run_each(ids, function(id) built[[id]] <<- build_reforecast(cfg, id, rebuild = rebuild),
-           "Reforecast")
+  run_each(ids, function(id) {
+    built[[id]] <<- build_reforecast(cfg, id, rebuild = rebuild, kinds = kinds)
+  }, "Reforecast")
   invisible(built)
 }

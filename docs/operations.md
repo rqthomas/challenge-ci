@@ -747,13 +747,19 @@ For each origin not built yet it writes, under
 | `train/origin=<d>/` | targets known at the origin | a row whose period `[datetime, datetime + duration)` ended and was published by the origin: `datetime + duration <= origin - latency_days` (latency mode), or the latest snapshot before the origin (snapshot mode) |
 | `eval/origin=<d>/` | what a forecast from the origin is scored on | `origin <= datetime <= origin + horizon`, from the targets as of `truth_as_of` |
 | `weather_forecast/origin=<d>/` | the GEFS run initialised at the origin | a copy of the `weather` stage's `gefs-forecast` partition (none for a challenge without `weather`, or before its backfill) |
-| `weather_history/origin=<d>/` | the GEFS analysis before the origin | `weather_history_days` of `gefs-analysis`, ending before the origin |
+| `weather_history/origin=<d>/` | the GEFS analysis before the origin | `gefs-analysis` from `train_from` (or its `analysis_start`) up to the origin, or the last `weather_history_days` when the set caps it |
 | `manifest/origin=<d>.json` | how each file was cut | `as_of_method` (`latency` or `snapshot`, per origin), rows, first and last `datetime`, MD5 |
 
+With `positions`, a set keeps only rows at its focal vertical positions (each `z` with its `z_ref`, for a
+site or variable if given; rows with no position are kept): in its train and eval files, and so in the
+baselines and the scores, and in submissions, whose other rows are dropped with the reason.
 Rows that straddle the origin, or ended before it but were not published yet, are in neither file
 (the split is `reforecast_split()`). Then the set's `references` (the group's baselines) are run on
 each origin's train file and scored on its eval file. A built origin is never written again unless
-the workflow is run with `rebuild`, which changes a published set: prefer a new id.
+the workflow is run with `rebuild`, which changes a published set: prefer a new id. To change only the weather files (for example
+after changing `weather_history_days`), run it with `rebuild` and `rewrite: weather_history` (stage:
+`reforecast build <id> rebuild weather_history`, `refresh_reforecast_files()`): the weather files and the
+manifests are rewritten, and the train and eval files, the baselines and every score stay as they are.
 
 **Submitting.** A team puts forecast files under `reforecasts/<id>/` in its repository
 (`reforecast_path` in `challenge-model.yaml` changes the folder). The submissions stage splits each

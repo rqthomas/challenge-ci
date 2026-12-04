@@ -16,7 +16,7 @@ cut so that nothing after the origin is in them:
   train             the targets known at the origin (what a forecaster then had)
   eval              the observations a forecast from the origin is scored on
   weather_forecast  the NOAA GEFS run initialised at the origin (31 members, hourly)
-  weather_history   the GEFS analysis in the year before the origin
+  weather_history   the GEFS analysis (hourly) for the whole past up to the origin
 
 and a manifest saying how each was cut. Train a model for an origin on that origin's train and
 weather_history files only, forecast with its weather_forecast, and write a forecast file whose
@@ -119,6 +119,28 @@ def manifest(set_id, origin, cfg=None):
     return json.loads(load_text(address))
 
 
+def at_positions(d, spec):
+    """Rows at the set's focal positions (`positions`: z with z_ref, and optionally site_id and
+    variable), as the challenge keeps them: a row with no z is always kept; without `positions`,
+    every row is."""
+    positions = spec.get("positions")
+    if not positions or "z" not in d.columns:
+        return pd.Series(True, index=d.index)
+    z = pd.to_numeric(d["z"], errors="coerce").round(3)
+    z_ref = d["z_ref"].astype("object") if "z_ref" in d.columns else pd.Series(None, index=d.index)
+    keep = z.isna()
+    for p in positions:
+        match = z.notna() & (z == round(float(p["z"]), 3))
+        if p.get("z_ref") is not None:
+            match &= z_ref == p["z_ref"]
+        for column in ("site_id", "variable"):
+            if p.get(column) is not None:
+                wanted = p[column] if isinstance(p[column], list) else [p[column]]
+                match &= d[column].astype(str).isin([str(w) for w in wanted])
+        keep |= match
+    return keep
+
+
 def check_reforecast(path, cfg, set_id):
     """The problems that would make the challenge refuse a reforecast file of a set: the format
     checks of `challenge check-forecast`, then the set's (reference dates that are origins, the
@@ -143,10 +165,11 @@ def check_reforecast(path, cfg, set_id):
         keep &= d["variable"].isin(spec["variables"])
     if spec.get("sites"):
         keep &= d["site_id"].astype(str).isin([str(x) for x in spec["sites"]])
+    keep &= at_positions(d, spec)
     print(f"{set_id}: keeps {int(keep.sum())} of {len(d)} rows")
     if (~keep).any():
-        print(f"  drops {int((~keep).sum())}: reference date not an origin, or variable or site "
-              "not the set's")
+        print(f"  drops {int((~keep).sum())}: reference date not an origin, or variable, site or "
+              "position not the set's")
     return [] if keep.any() else [f"{set_id} would keep none of the rows"]
 
 

@@ -15,7 +15,9 @@ A named list of sets (by id), each a list; empty when the challenge has none.
 \description{
 Reads the config's \code{reforecasts} list and fills in the defaults: \code{sites} (the group's sites),
 \code{variables} (the group's), \code{horizon} (the smallest \code{max_horizon} of the variables), \code{as_of}
-(\code{latency}), \code{train_from} (none), \code{weather_history_days} (365), \code{references} (the group's
+(\code{latency}), \code{positions} (none: every position; see \code{\link[=reforecast_at_positions]{reforecast_at_positions()}}),
+\code{train_from} (none), \code{weather_history_days} (none: the whole published analysis
+from \code{train_from}, or from the \code{weather} stage's \code{analysis_start}), \code{references} (the group's
 baselines) and \code{events} (none). \code{reference_dates} (a list of dates, or \code{from}, \code{to} and
 \code{every}) become the \code{origins}.
 }

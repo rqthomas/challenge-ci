@@ -18,7 +18,7 @@
 #' | `drivers-stage1-2` | | [download_gefs()], [update_stage2()] |
 #' | `drivers-stage3` | optional `rebuild` | [download_gefs()], [update_stage3()] |
 #' | `weather` | optional `forecast` or `analysis`, then dates `from to` | [run_weather()] |
-#' | `reforecast` | optional `build`, set ids, `rebuild` | [run_reforecast()] |
+#' | `reforecast` | `build`, set ids, `rebuild` (+ `weather_history` etc.) | [run_reforecast()] |
 #' | `catalog` | optional catalog parts | [run_catalog()] |
 #' | `dashboard` | optional output folder (default `dashboard/docs`) | [render_dashboard()] |
 #' | `register` | | [run_registration()], for the issue in `ISSUE_BODY` and `ISSUE_NUMBER` |
@@ -132,8 +132,11 @@ stage_runners <- list(
   reforecast = function(args) {
     cfg <- read_config()
     rebuild <- "rebuild" %in% args
-    ids <- setdiff(args, c("build", "rebuild"))
-    run_reforecast(cfg, ids = if (length(ids) > 0) ids else NULL, rebuild = rebuild)
+    # `rebuild weather_history` (or weather_forecast) rewrites only those files.
+    kinds <- intersect(args, c("weather_forecast", "weather_history"))
+    ids <- setdiff(args, c("build", "rebuild", kinds))
+    run_reforecast(cfg, ids = if (length(ids) > 0) ids else NULL, rebuild = rebuild,
+                   kinds = if (rebuild && length(kinds) > 0) kinds)
   },
   catalog = function(args) {
     cfg <- read_config()

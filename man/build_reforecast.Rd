@@ -4,7 +4,14 @@
 \alias{build_reforecast}
 \title{Build the packages of a reforecast set}
 \usage{
-build_reforecast(cfg, id, origins = NULL, rebuild = FALSE, now = Sys.time())
+build_reforecast(
+  cfg,
+  id,
+  origins = NULL,
+  rebuild = FALSE,
+  now = Sys.time(),
+  kinds = NULL
+)
 }
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
@@ -16,6 +23,10 @@ build_reforecast(cfg, id, origins = NULL, rebuild = FALSE, now = Sys.time())
 \item{rebuild}{Build origins that are built already again.}
 
 \item{now}{The time of the build (the default \code{truth_as_of}).}
+
+\item{kinds}{Rewrite only these files of origins already built (\code{"weather_forecast"},
+\code{"weather_history"}), leaving the train and eval files, the baselines and their scores as
+they are; see \code{\link[=refresh_reforecast_files]{refresh_reforecast_files()}}. \code{NULL} builds whole packages.}
 }
 \value{
 A tibble with one row per origin built: \code{origin}, \code{as_of_method}, the rows of each file.
