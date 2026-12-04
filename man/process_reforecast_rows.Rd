@@ -34,7 +34,8 @@ and the \code{forecast} rows when it is processed.
 Used by the submissions stage for a file under a model's reforecast folder
 (\verb{reforecasts/<id>/}). The set must exist, and every row must name it in a \code{reforecast_id}
 column (required, on both routes); rows are kept when their reference date is one of the
-set's origins, their variable,
-duration and site are the set's, and they are from the origin to the set's horizon. The rows are
-standardised as real-time forecasts are. Storing and scoring them is \code{\link[=store_reforecast]{store_reforecast()}}'s.
+set's reference dates, their variable,
+duration and site are the set's, and they are from the reference date to the set's horizon. The
+rows are standardised as real-time forecasts are. Storing and scoring them is
+\code{\link[=store_reforecast]{store_reforecast()}}'s.
 }

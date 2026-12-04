@@ -1,6 +1,6 @@
 # Build the packages of the challenge's reforecast sets (the config's `reforecasts` block): for each
-# origin not built yet, the train, eval and weather files and the manifest, then the reference
-# baselines scored on them. A set is frozen once built; `rebuild` builds every origin again.
+# reference date not built yet, the train, eval and weather files and the manifest, then the reference
+# baselines scored on them. A set is frozen once built; `rebuild` builds every reference date again.
 # Teams' reforecasts are scored by the submissions stage when they arrive, so this runs only when
 # a set is added or changed. See ?run_reforecast.
 #
@@ -29,12 +29,12 @@ on:
         type: string
         default: ''
       rebuild:
-        description: Build origins that are built already again.
+        description: Build reference dates that are built already again.
         type: boolean
         default: false
       rewrite:
         description: >-
-          With rebuild, redo only these for the origins built (weather_history, weather_forecast,
+          With rebuild, redo only these for the reference dates built (weather_history, weather_forecast,
           baselines; space separated), leaving the train and eval files as they are.
         type: string
         default: ''

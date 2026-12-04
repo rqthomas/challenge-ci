@@ -260,7 +260,7 @@ test_that("a bucket file under reforecasts/<id>/ is a reforecast of that set", {
   cfg$reforecasts <- list(list(id = "lakes-v1", group = "Lakes", variables = list("temperature"),
                                sites = list("AAAA"), reference_dates = list("2024-03-01"),
                                horizon = 5, references = list()))
-  # The set's eval file for the origin, as the reforecast stage writes it.
+  # The set's eval file for the reference date, as the reforecast stage writes it.
   eval_rows <- tibble::tibble(project_id = "testcast", site_id = "AAAA",
                               datetime = as.POSIXct("2024-03-01", tz = "UTC") + 86400 * 0:5,
                               duration = "P1D", variable = "temperature", observation = 11)

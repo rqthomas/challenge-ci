@@ -360,7 +360,7 @@ baseline_methods <- function() {
 #' @inheritParams config_get
 #' @param today The date the forecast is made.
 #' @param reference_date The forecast's reference date, for a forecast of a past date (a
-#'   reforecast origin); default the one [reference_date_for()] gives for `today`.
+#'   reforecast reference date); default the one [reference_date_for()] gives for `today`.
 #' @return The forecast in the standard submission format, with the
 #'   challenge's position columns: each method runs per site, variable and
 #'   position.
@@ -382,7 +382,7 @@ run_baseline <- function(baseline, targets, vars, cfg, today = Sys.Date(),
     cli::cli_abort("The variables of baseline {.val {baseline$model_id}} must share one duration.")
   }
   horizon <- args$horizon %||% min(vars$max_horizon)
-  # A reforecast gives its origin; otherwise the reference date is today's.
+  # A reforecast gives its reference date; otherwise the reference date is today's.
   reference_date <- if (is.null(reference_date)) reference_date_for(duration, today) else
     as.Date(reference_date)
 

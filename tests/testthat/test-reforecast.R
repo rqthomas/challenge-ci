@@ -24,17 +24,17 @@ reforecast_cfg <- function(...) {
   cfg
 }
 
-test_that("origins come from a list or a rule", {
-  expect_equal(reforecast_origins(list("2024-01-08", "2024-01-01")),
+test_that("reference dates come from a list or a rule", {
+  expect_equal(reforecast_reference_dates(list("2024-01-08", "2024-01-01")),
                as.Date(c("2024-01-01", "2024-01-08")))
-  expect_equal(reforecast_origins(list(from = "2024-01-01", to = "2024-01-29", every = "P14D")),
+  expect_equal(reforecast_reference_dates(list(from = "2024-01-01", to = "2024-01-29", every = "P14D")),
                as.Date(c("2024-01-01", "2024-01-15", "2024-01-29")))
-  expect_length(reforecast_origins(list(from = "2024-01-01", to = "2024-12-31", every = "P1W")), 53)
+  expect_length(reforecast_reference_dates(list(from = "2024-01-01", to = "2024-12-31", every = "P1W")), 53)
 })
 
 test_that("the sets are read with their defaults", {
   set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
-  expect_equal(set$origins, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(set$reference_dates, as.Date(c("2024-02-01", "2024-02-08")))
   expect_equal(set$as_of, "latency")
   expect_equal(set$references, "climatology")
   expect_equal(reforecast_latency_days(reforecast_cfg(), set), c(temperature = 1))
@@ -63,16 +63,16 @@ test_that("the config check reports wrong reforecast settings", {
   expect_match(reforecast_problems(twice)[["reforecasts$lakes-v1"]], "twice")
 })
 
-test_that("the split keeps only what was published by the origin, and scores what follows", {
+test_that("the split keeps only what was published by the reference date, and scores what follows", {
   rows <- daily_rows("2024-01-01", 20)
   s <- reforecast_split(rows, rows, as.Date("2024-01-10"), horizon = 3, latency_days = 1)
   # The day of 2024-01-08 ends at 01-09 00:00, published a day later: the last one known.
   expect_equal(max(s$train$datetime), as.POSIXct("2024-01-08", tz = "UTC"))
   expect_equal(range(s$eval$datetime), as.POSIXct(c("2024-01-10", "2024-01-13"), tz = "UTC"))
-  # Without latency the day before the origin is known; never the origin's own day.
+  # Without latency the day before the reference date is known; never the reference date's own day.
   s0 <- reforecast_split(rows, rows, as.Date("2024-01-10"), horizon = 3, latency_days = 0)
   expect_equal(max(s0$train$datetime), as.POSIXct("2024-01-09", tz = "UTC"))
-  # A weekly observation straddling the origin is in neither file.
+  # A weekly observation straddling the reference date is in neither file.
   weekly <- tibble::tibble(datetime = as.POSIXct(c("2024-01-01", "2024-01-08", "2024-01-15"),
                                                  tz = "UTC"),
                            duration = "P1W", variable = "v", observation = 1:3)
@@ -97,11 +97,11 @@ test_that("the split keeps only what was published by the origin, and scores wha
 test_that("addresses are in trees of their own", {
   cfg <- reforecast_cfg()
   url <- reforecast_url(cfg, "lakes-v1", "train", as.Date("2024-02-01"))
-  expect_match(url, "targets-reforecast/project_id=testcast/reforecast_id=lakes-v1/train/origin=2024-02-01/part-0.parquet$")
+  expect_match(url, "targets-reforecast/project_id=testcast/reforecast_id=lakes-v1/train/reference_date=2024-02-01/part-0.parquet$")
   expect_match(reforecast_url(cfg, "lakes-v1", "manifest", as.Date("2024-02-01")),
-               "manifest/origin=2024-02-01.json$")
+               "manifest/reference_date=2024-02-01.json$")
   expect_match(reforecast_results_uri(cfg, "lakes-v1", "scores", "m", as.Date("2024-02-01")),
-               "^main/test-bucket/challenges/scores-reforecast/project_id=testcast/reforecast_id=lakes-v1/model_id=m/origin=2024-02-01$")
+               "^main/test-bucket/challenges/scores-reforecast/project_id=testcast/reforecast_id=lakes-v1/model_id=m/reference_date=2024-02-01$")
 })
 
 test_that("a repository's files are split into real-time and reforecast streams", {
@@ -208,9 +208,9 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
   dir <- local_reforecast_run(cfg, targets)
   now <- as.POSIXct("2026-12-01 12:00:00", tz = "UTC")
   built <- suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1", now = now)))
-  expect_equal(built$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(built$reference_date, as.Date(c("2024-02-01", "2024-02-08")))
   expect_equal(built$as_of_method, c("latency", "latency"))
-  expect_equal(built$eval, c(6, 6))                         # origin day plus 5 days, one site
+  expect_equal(built$eval, c(6, 6))                         # reference date day plus 5 days, one site
 
   manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
                                                             as.Date("2024-02-01"), "remote")))
@@ -222,11 +222,11 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
   expect_true(all(train$site_id == "AAAA"))
   expect_true(all(train$datetime < as.POSIXct("2024-01-31", tz = "UTC")))
 
-  # Built origins are not built again.
+  # Built reference dates are not built again.
   again <- suppressMessages(build_reforecast(cfg, "lakes-v1", now = now))
   expect_equal(nrow(again), 0)
 
-  # A team's forecast: normal, centred on the truth for one origin.
+  # A team's forecast: normal, centred on the truth for one reference date.
   set <- reforecast_sets(cfg)[["lakes-v1"]]
   team <- tibble::tibble(
     model_id = "team", reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
@@ -243,7 +243,7 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
   summary <- summarize_reforecast(scores, set, n_boot = 50)
   m <- summary$models
   expect_equal(m$coverage[m$model_id == "climatology"], 1)
-  expect_equal(m$coverage[m$model_id == "team"], 0.5)         # one origin of two
+  expect_equal(m$coverage[m$model_id == "team"], 0.5)         # one reference date of two
   expect_true(is.finite(m$skill[m$model_id == "team"]))
   expect_equal(m$skill[m$model_id == "climatology"], 0)
 
@@ -285,18 +285,18 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
 
 test_that("a model whose real-time skill falls below its reforecast skill is flagged", {
   set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
-  set$origins <- as.Date("2024-02-01") + 0:39
-  cell <- function(model, origin, crps, pub) {
+  set$reference_dates <- as.Date("2024-02-01") + 0:39
+  cell <- function(model, reference_date, crps, pub) {
     tibble::tibble(model_id = model, site_id = "AAAA", variable = "temperature",
-                   reference_datetime = as.POSIXct(origin, tz = "UTC"),
-                   datetime = as.POSIXct(origin, tz = "UTC") + 86400, crps = crps, logs = 1,
+                   reference_datetime = as.POSIXct(reference_date, tz = "UTC"),
+                   datetime = as.POSIXct(reference_date, tz = "UTC") + 86400, crps = crps, logs = 1,
                    pub_datetime = as.POSIXct(pub, tz = "UTC"))
   }
-  origins <- format(set$origins)
+  reference_dates <- format(set$reference_dates)
   scores <- dplyr::bind_rows(
-    purrr::map(origins, \(o) cell("climatology", o, 2, "2026-01-01")),
-    purrr::map(origins, \(o) cell("leaky", o, 0.2, "2026-01-01")),
-    purrr::map(origins, \(o) cell("honest", o, 1.6, "2026-01-01"))
+    purrr::map(reference_dates, \(o) cell("climatology", o, 2, "2026-01-01")),
+    purrr::map(reference_dates, \(o) cell("leaky", o, 0.2, "2026-01-01")),
+    purrr::map(reference_dates, \(o) cell("honest", o, 1.6, "2026-01-01"))
   )
   days <- format(as.Date("2026-02-01") + 0:39)
   realtime <- dplyr::bind_rows(
@@ -323,7 +323,7 @@ test_that("the Reforecasts page is in the navigation only with reforecast sets",
   expect_equal(match("reforecasts.html", nav), match("forecasts.html", nav) + 1)
 })
 
-test_that("auto mode uses a snapshot from before the origin where there is one, else latency", {
+test_that("auto mode uses a snapshot from before the reference date where there is one, else latency", {
   skip_if_not_installed("arrow")
   skip_if_not_installed("score4cast")
   cfg <- reforecast_cfg(as_of = "auto", references = list())
@@ -351,10 +351,10 @@ test_that("auto mode uses a snapshot from before the origin where there is one, 
   manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
                                                             as.Date("2024-02-08"), "remote")))
   expect_equal(manifest$snapshot_pub_date, "2024-02-03")
-  # Strict snapshot mode refuses an origin with no earlier snapshot.
+  # Strict snapshot mode refuses a reference date with no earlier snapshot.
   strict <- reforecast_cfg(as_of = "snapshot", references = list())
   expect_error(suppressMessages(build_reforecast(strict, "lakes-v1", rebuild = TRUE)),
-               "no snapshot before origin 2024-02-01")
+               "no snapshot before reference date 2024-02-01")
 })
 
 test_that("the leaderboard is broken down by variable, so a model of one variable ranks fully on it", {
@@ -401,11 +401,11 @@ test_that("the weather history is the whole published analysis, and can be rewri
     arrow::write_parquet(rows, path)
   }
   suppressMessages(suppressWarnings(build_reforecast(cfg, "lakes-v1")))
-  history <- function(origin) {
+  history <- function(reference_date) {
     arrow::read_parquet(output_uri(reforecast_url(cfg, "lakes-v1", "weather_history",
-                                                  as.Date(origin), "remote")))
+                                                  as.Date(reference_date), "remote")))
   }
-  # From train_from (2022) to the day before the origin, not a year.
+  # From train_from (2022) to the day before the reference date, not a year.
   h <- history("2024-02-01")
   expect_equal(format(min(h$datetime), tz = "UTC"), "2022-01-01")
   expect_equal(format(max(h$datetime), tz = "UTC"), "2024-01-31")
@@ -419,7 +419,7 @@ test_that("the weather history is the whole published analysis, and can be rewri
   capped$weather <- cfg$weather
   out <- suppressMessages(build_reforecast(capped, "lakes-v1", rebuild = TRUE,
                                            kinds = "weather_history"))
-  expect_equal(out$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(out$reference_date, as.Date(c("2024-02-01", "2024-02-08")))
   expect_equal(nrow(history("2024-02-01")), 30)
   manifest <- jsonlite::read_json(output_uri(reforecast_url(cfg, "lakes-v1", "manifest",
                                                             as.Date("2024-02-01"), "remote")))
@@ -502,7 +502,7 @@ test_that("a baseline added to a built set is run on its frozen packages, nothin
   later <- Sys.time() + 60
   out <- suppressMessages(build_reforecast(cfg, "lakes-v1", rebuild = TRUE, kinds = "baselines",
                                            now = later))
-  expect_equal(out$origin, as.Date(c("2024-02-01", "2024-02-08")))
+  expect_equal(out$reference_date, as.Date(c("2024-02-01", "2024-02-08")))
   after <- read_reforecast_scores(cfg, "lakes-v1")
   expect_setequal(unique(after$model_id), c("climatology", "mean"))
   expect_setequal(unique(format(as.Date(after$reference_datetime[after$model_id == "mean"]))),

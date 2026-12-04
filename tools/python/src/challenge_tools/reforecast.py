@@ -1,31 +1,31 @@
 """Reforecasts: forecasts made now for past dates, with only the data that existed on each date.
 
 Usage:
-  challenge reforecast tasks ID                       the origins of a set and its files
-  challenge reforecast get ID --origin DATE [--out DIR]
-                                                      one origin's train, eval and weather files
+  challenge reforecast tasks ID                       the reference dates of a set and its files
+  challenge reforecast get ID --reference-date DATE [--out DIR]
+                                                      one reference date's train, eval and weather files
   challenge reforecast score ID FILE_OR_DIR [...] [--reference MODEL_ID] [--by-horizon]
                                                       score forecasts against the eval files
   challenge reforecast check FILE [...]               check reforecast files before pushing them
                                                       (the set is the folder: reforecasts/<ID>/...)
 
 A challenge lists its reforecast sets in the `reforecasts` block of its configuration (named in
-challenge.yaml). For each set and origin (a past reference date) it publishes four files, already
-cut so that nothing after the origin is in them:
+challenge.yaml). For each set and each of its reference dates (past dates) it publishes four files, already
+cut so that nothing after the reference date is in them:
 
-  train             the targets known at the origin (what a forecaster then had)
-  eval              the observations a forecast from the origin is scored on
-  weather_forecast  the NOAA GEFS run initialised at the origin (31 members, hourly)
-  weather_history   the GEFS analysis (hourly) for the whole past up to the origin
+  train             the targets known at the reference date (what a forecaster then had)
+  eval              the observations a forecast from the reference date is scored on
+  weather_forecast  the NOAA GEFS run initialised at the reference date (31 members, hourly)
+  weather_history   the GEFS analysis (hourly) for the whole past up to the reference date
 
-and a manifest saying how each was cut. Train a model for an origin on that origin's train and
+and a manifest saying how each was cut. Train a model for a reference date on that reference date's train and
 weather_history files only, forecast with its weather_forecast, and write a forecast file whose
-reference_datetime is the origin and with a `reforecast_id` column naming the set in every row
+reference_datetime is the reference date and with a `reforecast_id` column naming the set in every row
 (required). Put the files under reforecasts/<ID>/ in your repository (not in
 forecasts/) and push: the challenge scores them on the eval files, and shows them on its
 Reforecasts page. `score` gives the same numbers locally first.
 
-In Python: `reforecast.read(ID, "train", origin="2024-02-01")` returns a DataFrame. Needs pyarrow
+In Python: `reforecast.read(ID, "train", reference_date="2024-02-01")` returns a DataFrame. Needs pyarrow
 (the [parquet] extra); a private bucket needs S3_KEY and S3_SECRET (and [s3]).
 """
 import argparse
@@ -63,8 +63,8 @@ def _days(every):
     return int(m.group(1) or 0) * 7 + int(m.group(2) or 0)
 
 
-def origins(spec):
-    """The origins of a set: its list of dates, or its `from`, `to` and `every` (as the engine)."""
+def reference_dates(spec):
+    """The reference dates of a set: its list of dates, or its `from`, `to` and `every` (as the engine)."""
     dates = spec.get("reference_dates")
     if isinstance(dates, dict):
         start, end = date.fromisoformat(str(dates["from"])), date.fromisoformat(str(dates["to"]))
@@ -86,22 +86,26 @@ def find_set(cfg, set_id):
     sys.exit(f"The challenge has no reforecast set {set_id!r} (its sets: {known}).")
 
 
-def url(cfg, set_id, kind, origin):
+# The name before the rename to reference dates, kept so older scripts still run.
+origins = reference_dates
+
+
+def url(cfg, set_id, kind, reference_date):
     """The address of one file of a set (kind: train, eval, weather_forecast, weather_history or
     manifest), named as the engine names it from the challenge's targets_bucket."""
     bucket = str(cfg["targets_bucket"]).strip("/") + "-reforecast"
     base = (f"https://{cfg['endpoint']}/{bucket}/project_id={cfg['project_id']}/"
             f"reforecast_id={set_id}")
     if kind == "manifest":
-        return f"{base}/manifest/origin={origin}.json"
-    return f"{base}/{kind}/origin={origin}/part-0.parquet"
+        return f"{base}/manifest/reference_date={reference_date}.json"
+    return f"{base}/{kind}/reference_date={reference_date}/part-0.parquet"
 
 
-def read(set_id, kind, origin, cfg=None):
-    """One file of one origin as a DataFrame, or None when the set has no such file (a package
-    without weather, or an origin not built yet)."""
+def read(set_id, kind, reference_date, cfg=None):
+    """One file of one reference date as a DataFrame, or None when the set has no such file (a package
+    without weather, or a reference date not built yet)."""
     cfg = cfg or config()
-    address = url(cfg, set_id, kind, origin)
+    address = url(cfg, set_id, kind, reference_date)
     try:
         return read_parquet(address)
     except Exception as problem:                      # a file that is not there
@@ -110,9 +114,9 @@ def read(set_id, kind, origin, cfg=None):
         raise
 
 
-def manifest(set_id, origin, cfg=None):
+def manifest(set_id, reference_date, cfg=None):
     cfg = cfg or config()
-    address = url(cfg, set_id, "manifest", origin)
+    address = url(cfg, set_id, "manifest", reference_date)
     if _use_key(address):
         body, _ = _private_object(address)
         return json.loads(body)
@@ -143,7 +147,7 @@ def at_positions(d, spec):
 
 def check_reforecast(path, cfg, set_id):
     """The problems that would make the challenge refuse a reforecast file of a set: the format
-    checks of `challenge check-forecast`, then the set's (reference dates that are origins, the
+    checks of `challenge check-forecast`, then the set's (reference dates that are the set's, the
     set's variables). Rows the set does not take are reported, not refused, as the challenge
     drops them; a file with none it takes is a problem."""
     from .check_forecast import check
@@ -158,7 +162,7 @@ def check_reforecast(path, cfg, set_id):
     if named != {set_id}:
         return [f"the reforecast_id in the file ({', '.join(sorted(named))}) is not {set_id}"]
     spec = find_set(cfg, set_id)
-    allowed = {str(o) for o in origins(spec)}
+    allowed = {str(o) for o in reference_dates(spec)}
     reference = d["reference_datetime"].astype(str).str[:10]
     keep = reference.isin(allowed)
     if spec.get("variables"):
@@ -168,7 +172,7 @@ def check_reforecast(path, cfg, set_id):
     keep &= at_positions(d, spec)
     print(f"{set_id}: keeps {int(keep.sum())} of {len(d)} rows")
     if (~keep).any():
-        print(f"  drops {int((~keep).sum())}: reference date not an origin, or variable, site or "
+        print(f"  drops {int((~keep).sum())}: reference date not one of the set's, or variable, site or "
               "position not the set's")
     return [] if keep.any() else [f"{set_id} would keep none of the rows"]
 
@@ -176,9 +180,9 @@ def check_reforecast(path, cfg, set_id):
 def cmd_tasks(args):
     cfg = config()
     spec = find_set(cfg, args.id)
-    days = origins(spec)
+    days = reference_dates(spec)
     print(f"{args.id}: {spec.get('title', args.id)}")
-    print(f"  {len(days)} origins, {days[0]} to {days[-1]}; variables "
+    print(f"  {len(days)} reference dates, {days[0]} to {days[-1]}; variables "
           f"{', '.join(spec.get('variables') or ['all of the group']) }; horizon "
           f"{spec.get('horizon', 'the variables` max_horizon')} days")
     for d in days:
@@ -188,22 +192,22 @@ def cmd_tasks(args):
 def cmd_get(args):
     cfg = config()
     spec = find_set(cfg, args.id)
-    origin = date.fromisoformat(args.origin)
-    if origin not in origins(spec):
-        sys.exit(f"{args.origin} is not an origin of {args.id} (see `challenge reforecast tasks {args.id}`).")
-    out = Path(args.out) / args.id / str(origin)
+    reference_date = date.fromisoformat(args.reference_date)
+    if reference_date not in reference_dates(spec):
+        sys.exit(f"{args.reference_date} is not a reference date of {args.id} (see `challenge reforecast tasks {args.id}`).")
+    out = Path(args.out) / args.id / str(reference_date)
     out.mkdir(parents=True, exist_ok=True)
     for kind in KINDS:
-        data = read(args.id, kind, origin, cfg)
+        data = read(args.id, kind, reference_date, cfg)
         if data is None:
-            print(f"  {kind}: not published for this origin")
+            print(f"  {kind}: not published for this reference date")
             continue
         data.to_parquet(out / f"{kind}.parquet", index=False)
         print(f"  {kind}: {len(data):,} rows -> {out / (kind + '.parquet')}")
     try:
-        (out / "manifest.json").write_text(json.dumps(manifest(args.id, origin, cfg), indent=2))
-    except Exception:                                 # an origin not built yet
-        print("  manifest: not published for this origin")
+        (out / "manifest.json").write_text(json.dumps(manifest(args.id, reference_date, cfg), indent=2))
+    except Exception:                                 # a reference date not built yet
+        print("  manifest: not published for this reference date")
 
 
 def forecast_files(paths):
@@ -224,14 +228,14 @@ def cmd_score(args):
         sys.exit("No forecast files given.")
     forecast = pd.concat([read_forecast(f) for f in files], ignore_index=True)
     wanted = {date.fromisoformat(str(d)[:10]) for d in forecast["reference_datetime"].astype(str)}
-    allowed = set(origins(spec))
+    allowed = set(reference_dates(spec))
     bad = sorted(wanted - allowed)
     if bad:
-        print(f"  ignored: reference dates that are not origins of {args.id}: {', '.join(map(str, bad))}")
+        print(f"  ignored: reference dates that are not {args.id}'s: {', '.join(map(str, bad))}")
     evals = [read(args.id, "eval", d, cfg) for d in sorted(wanted & allowed)]
     evals = [e for e in evals if e is not None]
     if not evals:
-        sys.exit("No eval file for these origins (is the set built?).")
+        sys.exit("No eval file for these reference dates (is the set built?).")
     keep = forecast["reference_datetime"].astype(str).str[:10].isin({str(d) for d in allowed})
     try:
         scores = score_forecast(forecast[keep], pd.concat(evals, ignore_index=True), cfg)
@@ -241,7 +245,7 @@ def cmd_score(args):
         (scores.to_parquet if args.out.endswith(".parquet") else scores.to_csv)(args.out, index=False)
     table = summarize_scores(scores, reference=args.reference,
                              by=["horizon"] if args.by_horizon else [])
-    print(f"scored {len(scores)} forecast rows of {len(wanted & allowed)} origin(s) of {args.id}")
+    print(f"scored {len(scores)} forecast rows of {len(wanted & allowed)} reference date(s) of {args.id}")
     with pd.option_context("display.width", 140, "display.max_columns", 20,
                            "display.float_format", "{:.4f}".format):
         print(table.to_string(index=False))
@@ -278,11 +282,11 @@ def cmd_check(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="challenge reforecast", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    tasks = sub.add_parser("tasks", help="the origins of a set and its files")
+    tasks = sub.add_parser("tasks", help="the reference dates of a set and its files")
     tasks.add_argument("id")
-    get = sub.add_parser("get", help="download one origin's files")
+    get = sub.add_parser("get", help="download one reference date's files")
     get.add_argument("id")
-    get.add_argument("--origin", required=True)
+    get.add_argument("--reference-date", "--origin", dest="reference_date", required=True)
     get.add_argument("--out", default="reforecast-data")
     score = sub.add_parser("score", help="score forecast files against the eval files")
     score.add_argument("id")

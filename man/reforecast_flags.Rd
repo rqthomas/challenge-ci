@@ -25,7 +25,7 @@ reforecast_flags(
 
 \item{min_dates}{Real-time reference dates needed before a model is compared.}
 
-\item{n_boot}{Bootstrap resamples of the origins.}
+\item{n_boot}{Bootstrap resamples of the reference dates.}
 }
 \value{
 A tibble with one row per model that has both: \code{model_id}, \code{reforecast_skill}, its
@@ -34,11 +34,11 @@ enough real-time record).
 }
 \description{
 The leakage check. For a model with reforecast scores and real-time scores, the reforecast
-that counts is each origin's latest submission made \strong{before the model's first real-time
+that counts is each reference date's latest submission made \strong{before the model's first real-time
 forecast} (later ones could be tuned to what it saw in real time). Its skill against the
-reference, with the bootstrap interval over origins, is compared with the model's real-time
-skill against the same model, on the set's variables and sites, at matched horizons, and
-only in the months of the year the set's origins are in (skill varies with season). A model
-is flagged when its real-time skill is below the interval, once it has \code{min_dates} real-time
-reference dates.
+reference, with the bootstrap interval over reference dates, is compared with the model's
+real-time skill against the same model, on the set's variables and sites, at matched horizons,
+and only in the months of the year the set's reference dates are in (skill varies with season). A
+model is flagged when its real-time skill is below the interval, once it has \code{min_dates}
+real-time reference dates.
 }

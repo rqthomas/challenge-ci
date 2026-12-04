@@ -4,7 +4,7 @@
 \alias{reforecast_url}
 \title{Where a reforecast file is}
 \usage{
-reforecast_url(cfg, id, kind, origin = NULL, scheme = "https")
+reforecast_url(cfg, id, kind, reference_date = NULL, scheme = "https")
 }
 \arguments{
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
@@ -13,7 +13,7 @@ reforecast_url(cfg, id, kind, origin = NULL, scheme = "https")
 
 \item{kind}{\code{"train"}, \code{"eval"}, \code{"weather_forecast"}, \code{"weather_history"} or \code{"manifest"}.}
 
-\item{origin}{The origin (a date); \code{NULL} for the kind's folder.}
+\item{reference_date}{The reference date (a date); \code{NULL} for the kind's folder.}
 
 \item{scheme}{As in \code{\link[=bucket_uri]{bucket_uri()}}.}
 }

@@ -9,12 +9,12 @@ pytest.importorskip("pyarrow")
 from challenge_tools import check_forecast, reforecast
 
 
-def test_origins_from_a_list_or_a_rule():
-    assert reforecast.origins({"reference_dates": ["2024-01-08", "2024-01-01"]}) == [
+def test_reference_dates_from_a_list_or_a_rule():
+    assert reforecast.reference_dates({"reference_dates": ["2024-01-08", "2024-01-01"]}) == [
         date(2024, 1, 1), date(2024, 1, 8)]
     rule = {"reference_dates": {"from": "2024-01-01", "to": "2024-01-29", "every": "P14D"}}
-    assert reforecast.origins(rule) == [date(2024, 1, 1), date(2024, 1, 15), date(2024, 1, 29)]
-    assert len(reforecast.origins({"reference_dates": {"from": "2024-01-01", "to": "2024-12-31",
+    assert reforecast.reference_dates(rule) == [date(2024, 1, 1), date(2024, 1, 15), date(2024, 1, 29)]
+    assert len(reforecast.reference_dates({"reference_dates": {"from": "2024-01-01", "to": "2024-12-31",
                                                        "every": "P1W"}})) == 53
 
 
@@ -22,11 +22,11 @@ def test_addresses_follow_the_engine():
     cfg = {"endpoint": "s3.example.org", "targets_bucket": "b/targets/", "project_id": "p"}
     assert reforecast.url(cfg, "s1", "eval", date(2024, 2, 1)) == (
         "https://s3.example.org/b/targets-reforecast/project_id=p/reforecast_id=s1/eval/"
-        "origin=2024-02-01/part-0.parquet")
-    assert reforecast.url(cfg, "s1", "manifest", date(2024, 2, 1)).endswith("manifest/origin=2024-02-01.json")
+        "reference_date=2024-02-01/part-0.parquet")
+    assert reforecast.url(cfg, "s1", "manifest", date(2024, 2, 1)).endswith("manifest/reference_date=2024-02-01.json")
 
 
-def package(tmp_path, monkeypatch, origin="2024-02-01"):
+def package(tmp_path, monkeypatch, reference_date="2024-02-01"):
     """A set in the test challenge, with its files on disk standing in for the store."""
     cfg_file = tmp_path / "challenge_configuration.yaml"
     cfg_file.write_text(cfg_file.read_text() + (
@@ -41,7 +41,7 @@ def package(tmp_path, monkeypatch, origin="2024-02-01"):
 
     def fake_read(address):
         for kind, data in files.items():
-            if f"/{kind}/origin={origin}/" in address:
+            if f"/{kind}/reference_date={reference_date}/" in address:
                 return data
         raise FileNotFoundError("404 Not Found")
     monkeypatch.setattr(reforecast, "read_parquet", fake_read)
@@ -49,16 +49,16 @@ def package(tmp_path, monkeypatch, origin="2024-02-01"):
     return files
 
 
-def test_get_writes_one_origins_files(repo, tmp_path, monkeypatch, capsys):
+def test_get_writes_one_reference_dates_files(repo, tmp_path, monkeypatch, capsys):
     package(repo, monkeypatch)
-    reforecast.main(["get", "s1", "--origin", "2024-02-01", "--out", str(tmp_path / "out")])
+    reforecast.main(["get", "s1", "--reference-date", "2024-02-01", "--out", str(tmp_path / "out")])
     out = capsys.readouterr().out
     folder = tmp_path / "out" / "s1" / "2024-02-01"
     assert (folder / "train.parquet").exists() and (folder / "eval.parquet").exists()
     assert "weather_forecast: not published" in out
     assert json.loads((folder / "manifest.json").read_text())["as_of_method"] == "latency"
-    with pytest.raises(SystemExit, match="not an origin"):
-        reforecast.main(["get", "s1", "--origin", "2024-02-02"])
+    with pytest.raises(SystemExit, match="not a reference date"):
+        reforecast.main(["get", "s1", "--reference-date", "2024-02-02"])
 
 
 def test_score_matches_the_scorer_on_the_eval_files(repo, monkeypatch, capsys):
@@ -72,7 +72,7 @@ def test_score_matches_the_scorer_on_the_eval_files(repo, monkeypatch, capsys):
                              prediction=value))
     pd.DataFrame(rows).to_csv(repo / "f.csv", index=False)
     reforecast.main(["score", "s1", str(repo / "f.csv"), "--out", str(repo / "s.csv")])
-    assert "scored 6 forecast rows of 1 origin(s) of s1" in capsys.readouterr().out
+    assert "scored 6 forecast rows of 1 reference date(s) of s1" in capsys.readouterr().out
     assert len(pd.read_csv(repo / "s.csv")) == 6
 
 

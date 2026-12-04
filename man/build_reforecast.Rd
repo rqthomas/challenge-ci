@@ -7,7 +7,7 @@
 build_reforecast(
   cfg,
   id,
-  origins = NULL,
+  reference_dates = NULL,
   rebuild = FALSE,
   now = Sys.time(),
   kinds = NULL
@@ -18,29 +18,30 @@ build_reforecast(
 
 \item{id}{The set's id.}
 
-\item{origins}{Only these origins (dates); default all of the set's.}
+\item{reference_dates}{Only these reference dates (dates); default all of the set's.}
 
-\item{rebuild}{Build origins that are built already again.}
+\item{rebuild}{Build reference dates that are built already again.}
 
 \item{now}{The time of the build (the default \code{truth_as_of}).}
 
-\item{kinds}{Rewrite only these files of origins already built (\code{"weather_forecast"},
+\item{kinds}{Rewrite only these files of reference dates already built (\code{"weather_forecast"},
 \code{"weather_history"}), leaving the train and eval files, the baselines and their scores as
 they are; see \code{\link[=refresh_reforecast_files]{refresh_reforecast_files()}}. \code{NULL} builds whole packages.}
 }
 \value{
-A tibble with one row per origin built: \code{origin}, \code{as_of_method}, the rows of each file.
+A tibble with one row per reference date built: \code{reference_date}, \code{as_of_method}, the
+rows of each file.
 }
 \description{
-For each origin not built yet (or every origin with \code{rebuild}), writes the train, eval and
-weather files and the manifest (see the top of \code{R/reforecast.R} for the layout), then runs the
-set's reference baselines on each origin's train file and scores them on its eval file. A
-package is never changed afterwards unless rebuilt: a set is frozen.
+For each reference date not built yet (or every reference date with \code{rebuild}), writes the train,
+eval and weather files and the manifest (see the top of \code{R/reforecast.R} for the layout), then
+runs the set's reference baselines on each reference date's train file and scores them on its
+eval file. A package is never changed afterwards unless rebuilt: a set is frozen.
 }
 \details{
 The train rows are cut by the set's \code{as_of}: \code{latency} (today's targets, the rows published
 \code{latency_days} after their period ended), \code{snapshot} (the latest snapshot strictly before the
-origin; an origin with none is an error) or \code{auto} (a snapshot where there is one, else latency).
-The eval rows come from today's targets, or from the snapshot of \code{truth_as_of} when the set
-gives an earlier date. The manifest records the method used for each origin.
+reference date; a reference date with none is an error) or \code{auto} (a snapshot where there is one,
+else latency). The eval rows come from today's targets, or from the snapshot of \code{truth_as_of}
+when the set gives an earlier date. The manifest records the method used for each reference date.
 }

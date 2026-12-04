@@ -25,7 +25,7 @@ run_baseline(
 \item{today}{The date the forecast is made.}
 
 \item{reference_date}{The forecast's reference date, for a forecast of a past date (a
-reforecast origin); default the one \code{\link[=reference_date_for]{reference_date_for()}} gives for \code{today}.}
+reforecast reference date); default the one \code{\link[=reference_date_for]{reference_date_for()}} gives for \code{today}.}
 }
 \value{
 The forecast in the standard submission format, with the

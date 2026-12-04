@@ -12,7 +12,7 @@ does not read a bucket (`submissions: use_bucket: false`) is refused. With --dry
 DRY_RUN=true in the environment) the file is checked and nothing is uploaded.
 
 With --reforecast SET_ID the file is a reforecast (a forecast for past dates, see
-`challenge reforecast`): it is checked against the set (reference dates that are its origins, its
+`challenge reforecast`): it is checked against the set (reference dates that are the set's, its
 variables) instead of the real-time rules, and uploaded under reforecasts/SET_ID/ in the bucket,
 which the challenge reads as that set's reforecasts.
 

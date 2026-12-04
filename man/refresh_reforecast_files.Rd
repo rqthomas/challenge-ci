@@ -8,7 +8,7 @@ refresh_reforecast_files(
   cfg,
   id,
   kinds = "weather_history",
-  origins = NULL,
+  reference_dates = NULL,
   now = Sys.time()
 )
 }
@@ -17,28 +17,29 @@ refresh_reforecast_files(
 
 \item{id}{The set's id.}
 
-\item{kinds}{Rewrite only these files of origins already built (\code{"weather_forecast"},
+\item{kinds}{Rewrite only these files of reference dates already built (\code{"weather_forecast"},
 \code{"weather_history"}), leaving the train and eval files, the baselines and their scores as
 they are; see \code{\link[=refresh_reforecast_files]{refresh_reforecast_files()}}. \code{NULL} builds whole packages.}
 
-\item{origins}{Only these origins (dates); default all of the set's.}
+\item{reference_dates}{Only these reference dates (dates); default all of the set's.}
 
 \item{now}{The time of the build (the default \code{truth_as_of}).}
 }
 \value{
-A tibble with one row per origin rewritten: \code{origin} and the rows of each file written.
+A tibble with one row per reference date rewritten: \code{reference_date} and the rows of each
+file written.
 }
 \description{
 For a change in how the weather is packaged (for example the whole analysis instead of a year
-of it): the \code{weather_forecast} and/or \code{weather_history} files of every origin already built
-are written again and their entries in the manifest replaced. The train and eval files, the
+of it): the \code{weather_forecast} and/or \code{weather_history} files of every reference date already
+built are written again and their entries in the manifest replaced. The train and eval files, the
 reference baselines and every score stay as they are, so a published set is not unfrozen and
 no submission's score changes. Run by the \code{reforecast} stage with \code{rebuild} and the kinds,
 e.g. \verb{reforecast build <id> rebuild weather_history}.
 }
 \details{
-With \code{"baselines"} in \code{kinds}, the set's \code{references} are run again on each origin's frozen
-train file and scored on its eval file (for example after adding a baseline to \code{references}):
-a new submission of each reference, which the summary takes as its latest. The packages are not
-rewritten.
+With \code{"baselines"} in \code{kinds}, the set's \code{references} are run again on each reference date's
+frozen train file and scored on its eval file (for example after adding a baseline to
+\code{references}): a new submission of each reference, which the summary takes as its latest. The
+packages are not rewritten.
 }

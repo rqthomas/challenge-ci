@@ -1,5 +1,5 @@
 # Trigger for the engine's reforecast workflow: builds the packages (train, eval and weather files
-# for each origin) of the config's `reforecasts` sets and scores their reference baselines. Copy
+# for each reference date) of the config's `reforecasts` sets and scores their reference baselines. Copy
 # into .github/workflows/ of a challenge repository that has a `reforecasts` block; set the engine
 # version after @. Run it by hand when a set is added: a set is frozen once built. Teams'
 # reforecasts are scored by the submissions stage, so nothing here is scheduled.
@@ -17,7 +17,7 @@ on:
         type: string
         default: ''
       rebuild:
-        description: Build origins that are built already again (changes a published set)
+        description: Build reference dates that are built already again (changes a published set)
         type: boolean
         default: false
       rewrite:

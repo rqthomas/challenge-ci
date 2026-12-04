@@ -37,7 +37,7 @@ outside `A-Za-z0-9_.-` becomes `_`.
 | `targets/<id>.json` | The observations of one variable at every focal site, for the targets page. |
 | `models/<model>.json` | One model's registration and the variables it has scores for. |
 | `results/<name>.json`, `results/index.json` | What happened to each file a model submitted. Published unless `dashboard$publish_results: false`. |
-| `reforecasts.json`, `reforecast/<id>.json` | Only for a challenge with `reforecasts`: the sets (origins, variables, the addresses of their files) and, per set, the leaderboard, by horizon and event, and the comparison with real time (see below). |
+| `reforecasts.json`, `reforecast/<id>.json` | Only for a challenge with `reforecasts`: the sets (reference dates, variables, the addresses of their files) and, per set, the leaderboard, by horizon and event, and the comparison with real time (see below). |
 | `task.json`, `forecast.schema.json`, `croissant.json` | Machine-readable descriptions of the task, a forecast row and the targets, for ML pipelines and AI agents (see below). `llms.txt` is their map, at the site root. |
 | `variables.csv`, `sites.csv` | Not part of the contract: inputs of the pages that build tables in R. |
 
@@ -215,13 +215,13 @@ Written only when the config has `reforecasts` (`write_reforecast_data()`, `R/re
 
 ```text
 reforecasts.json   schema, updated,
-                   sets[] {id, title, group, variables[], sites[], horizon, as_of, origins[],
+                   sets[] {id, title, group, variables[], sites[], horizon, as_of, reference_dates[],
                            references[], events[{name, dates[]}],
                            files {train, eval, weather_forecast, weather_history, manifest},
                            n_models}
 reforecast/<id>.json
                    schema, id, title, updated, reference,
-                   models[] {model_id, reference, origins, coverage, crps, crps_interval[2], logs,
+                   models[] {model_id, reference, n_reference_dates, coverage, crps, crps_interval[2], logs,
                              skill, skill_interval[2], last_submitted,
                              h {h[], crps[], skill[]},
                              realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag}},
@@ -229,12 +229,12 @@ reforecast/<id>.json
                    variables[] {variable, models[] (as above), events[]}
 ```
 
-- `files` are folder addresses: each kind is a dataset partitioned by `origin`.
-- `models` are each model's latest submission for each origin, complete entries (`coverage` 1) first,
+- `files` are folder addresses: each kind is a dataset partitioned by `reference_date`.
+- `models` are each model's latest submission for each reference date, complete entries (`coverage` 1) first,
   then by `crps`. `variables` has the same leaderboard for each of the set's variables (coverage and scores
   against that variable's cells only, so a model of one variable ranks fully on it); the top-level
   `models` and `events` are over all of the set's variables together. The page shows a variable's
-  leaderboard, the first by default, with "All variables" as a choice. Intervals are 95% bootstrap intervals over origins.
+  leaderboard, the first by default, with "All variables" as a choice. Intervals are 95% bootstrap intervals over reference dates.
 - `realtime` is present for a model that also forecasts in real time; `flag` is `true` when its
   real-time skill is below `reforecast_interval`, absent while it has too few real-time dates.
 

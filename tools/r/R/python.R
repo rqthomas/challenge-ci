@@ -277,9 +277,9 @@ read_results <- function(kind, python, url, project_id, duration, variable, mode
   tibble::as_tibble(nanoparquet::read_parquet(out))
 }
 
-#' Reforecasts: get one origin's files, and score forecasts against them
+#' Reforecasts: get one reference date's files, and score forecasts against them
 #'
-#' A reforecast set is a list of past dates (origins) for which the challenge publishes, for each,
+#' A reforecast set is a list of past reference dates for which the challenge publishes, for each,
 #' the targets known then (`train`), the observations a forecast from then is scored on (`eval`),
 #' the GEFS weather forecast initialised then (`weather_forecast`) and the weather before it
 #' (`weather_history`). `reforecast_get()` runs `challenge reforecast get` and reads the files back;
@@ -288,23 +288,24 @@ read_results <- function(kind, python, url, project_id, duration, variable, mode
 #' submit them. Needs pyarrow in the Python that has challenge-tools, and nanoparquet.
 #'
 #' @param id The set's id (the challenge's `reforecasts` block).
-#' @param origin The origin, a date.
+#' @param reference_date The reference date, a date.
 #' @param out Where to keep the files.
 #' @param files Forecast files or folders.
 #' @param reference A model to measure skill against (its forecast among `files`).
 #' @inheritParams check_forecast
-#' @return `reforecast_get()`: a list of tibbles named by kind (a kind the origin lacks is absent).
-#'   `reforecast_score()`: a tibble of scored rows.
+#' @return `reforecast_get()`: a list of tibbles named by kind (a kind the reference date lacks is
+#'   absent). `reforecast_score()`: a tibble of scored rows.
 #' @export
-reforecast_get <- function(id, origin, out = "reforecast-data", python = tools_python()) {
+reforecast_get <- function(id, reference_date, out = "reforecast-data", python = tools_python()) {
   if (!requireNamespace("nanoparquet", quietly = TRUE)) {
     stop("Reading reforecast files needs the nanoparquet package: install.packages(\"nanoparquet\").",
          call. = FALSE)
   }
-  status <- run_challenge(c("reforecast", "get", shQuote(id), "--origin", format(as.Date(origin)),
+  status <- run_challenge(c("reforecast", "get", shQuote(id),
+                            "--reference-date", format(as.Date(reference_date)),
                             "--out", shQuote(out)), python)
   if (status != 0L) stop("`challenge reforecast get` failed (status ", status, ").", call. = FALSE)
-  folder <- file.path(out, id, format(as.Date(origin)))
+  folder <- file.path(out, id, format(as.Date(reference_date)))
   kinds <- c("train", "eval", "weather_forecast", "weather_history")
   found <- kinds[file.exists(file.path(folder, paste0(kinds, ".parquet")))]
   lapply(rlang_set_names(found), function(k) {

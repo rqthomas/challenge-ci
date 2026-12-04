@@ -3,31 +3,37 @@
 # real-time skill falls clearly below its reforecast skill is flagged (see reforecast_summary()).
 #
 # A challenge lists reforecast sets in its config's `reforecasts` block. For each set and each
-# origin (a past reference datetime) the `reforecast` stage publishes a frozen package, in trees of
+# reference date (a past date) the `reforecast` stage publishes a frozen package, in trees of
 # their own beside the real-time ones (never mixed with them):
 #
 #   <targets_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/
-#     train/origin=<date>/part-0.parquet             targets known at the origin
-#     eval/origin=<date>/part-0.parquet              the observations the forecasts are scored on
-#     weather_forecast/origin=<date>/part-0.parquet  the GEFS run initialised at the origin
-#     weather_history/origin=<date>/part-0.parquet   the GEFS analysis before the origin
-#     manifest/origin=<date>.json                    how each file was cut, rows, checksums
+#     train/reference_date=<date>/part-0.parquet             targets known at the date
+#     eval/reference_date=<date>/part-0.parquet              the observations scored
+#     weather_forecast/reference_date=<date>/part-0.parquet  the GEFS run initialised then
+#     weather_history/reference_date=<date>/part-0.parquet   the GEFS analysis before it
+#     manifest/reference_date=<date>.json                    how each file was cut, rows, checksums
 #
 # Forecasts (the reference baselines' and the teams') and their scores go to
 #
-#   <forecasts_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/model_id=<m>/origin=<d>/
+#   <forecasts_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/model_id=<m>/reference_date=<d>/
 #     <t>.parquet
 #   <scores_bucket>-reforecast/   (the same layout)
 #
-# one file per submission of one origin, <t> its publication time. Nothing is replaced: the
-# summary takes each model's latest file for each origin.
+# one file per submission of one reference date, <t> its publication time. Nothing is replaced: the
+# summary takes each model's latest file for each reference date.
+
+# The reference dates of the manifests listed in a set's manifest folder.
+built_reference_dates <- function(keys) {
+  keys <- keys[grepl("\\.json$", keys)]
+  as.Date(sub(".*reference_date=([0-9-]{10})\\.json$", "\\1", keys))
+}
 
 # Settings ---------------------------------------------------------------------------------------
 
 reforecast_kinds <- c("train", "eval", "weather_forecast", "weather_history")
 reforecast_as_of <- c("latency", "snapshot", "auto")
 
-# The days between two origins, from an ISO 8601 duration of whole days or weeks.
+# The days between two reference dates, from an ISO 8601 duration of whole days or weeks.
 reforecast_step_days <- function(every) {
   seconds <- duration_seconds(every)
   if (seconds %% 86400 != 0) {
@@ -36,15 +42,15 @@ reforecast_step_days <- function(every) {
   seconds / 86400
 }
 
-# The origins of a set: a list of dates, or `from`, `to` and `every`.
-reforecast_origins <- function(dates) {
+# The reference dates of a set: a list of dates, or `from`, `to` and `every`.
+reforecast_reference_dates <- function(dates) {
   if (is.list(dates) && !is.null(dates$from)) {
     step <- reforecast_step_days(dates$every %||% "P7D")
-    origins <- seq(as.Date(dates$from), as.Date(dates$to), by = step)
+    reference_dates <- seq(as.Date(dates$from), as.Date(dates$to), by = step)
   } else {
-    origins <- as.Date(as.character(unlist(dates)))
+    reference_dates <- as.Date(as.character(unlist(dates)))
   }
-  sort(unique(origins))
+  sort(unique(reference_dates))
 }
 
 #' The reforecast sets of a challenge
@@ -55,7 +61,7 @@ reforecast_origins <- function(dates) {
 #' `train_from` (none), `weather_history_days` (none: the whole published analysis
 #' from `train_from`, or from the `weather` stage's `analysis_start`), `references` (the group's
 #' baselines) and `events` (none). `reference_dates` (a list of dates, or `from`, `to` and
-#' `every`) become the `origins`.
+#' `every`) become the `reference_dates`.
 #'
 #' @inheritParams config_get
 #' @return A named list of sets (by id), each a list; empty when the challenge has none.
@@ -73,7 +79,7 @@ reforecast_sets <- function(cfg) {
     list(
       id = e$id, title = e$title %||% e$id, group = group, variables = variables,
       sites = if (is.null(e$sites)) NULL else as.character(unlist(e$sites)),
-      origins = reforecast_origins(e$reference_dates),
+      reference_dates = reforecast_reference_dates(e$reference_dates),
       horizon = e$horizon %||%
         suppressWarnings(min(vars$max_horizon[vars$variable %in% variables])),
       as_of = e$as_of %||% "latency",
@@ -133,8 +139,9 @@ reforecast_problems <- function(cfg) {
       add(paste0(key, "$group"), paste0("`", group, "` is not a target group"))
       next
     }
-    origins <- tryCatch(reforecast_origins(e$reference_dates), error = function(err) NULL)
-    if (is.null(e$reference_dates) || length(origins) == 0 || anyNA(origins)) {
+    reference_dates <- tryCatch(reforecast_reference_dates(e$reference_dates),
+                                error = function(err) NULL)
+    if (is.null(e$reference_dates) || length(reference_dates) == 0 || anyNA(reference_dates)) {
       add(paste0(key, "$reference_dates"),
           "required: a list of dates, or `from`, `to` and `every` (e.g. P7D)")
     }
@@ -236,30 +243,33 @@ reforecast_buckets <- function(cfg) {
 #' @inheritParams config_get
 #' @param id The set's id.
 #' @param kind `"train"`, `"eval"`, `"weather_forecast"`, `"weather_history"` or `"manifest"`.
-#' @param origin The origin (a date); `NULL` for the kind's folder.
+#' @param reference_date The reference date (a date); `NULL` for the kind's folder.
 #' @param scheme As in [bucket_uri()].
 #' @return A string.
 #' @export
-reforecast_url <- function(cfg, id, kind, origin = NULL, scheme = "https") {
+reforecast_url <- function(cfg, id, kind, reference_date = NULL, scheme = "https") {
   cfg <- reforecast_buckets(cfg)
   base <- c(paste0("project_id=", cfg$project_id), paste0("reforecast_id=", id))
   if (kind == "manifest") {
-    parts <- c(base, "manifest", if (!is.null(origin)) paste0("origin=", format(origin), ".json"))
+    file <- if (!is.null(reference_date)) paste0("reference_date=", format(reference_date), ".json")
+    parts <- c(base, "manifest", file)
   } else {
-    file <- if (!is.null(origin)) c(paste0("origin=", format(origin)), "part-0.parquet")
+    file <- if (!is.null(reference_date)) {
+      c(paste0("reference_date=", format(reference_date)), "part-0.parquet")
+    }
     parts <- c(base, kind, file)
   }
   bucket_uri(cfg, "reforecast_targets_bucket", parts, scheme = scheme)
 }
 
-# The folder of one model's forecasts or scores for an origin (kind "forecasts" or "scores").
-reforecast_results_uri <- function(cfg, id, kind, model_id = NULL, origin = NULL,
+# The folder of one model's forecasts or scores for a reference date (kind "forecasts" or "scores").
+reforecast_results_uri <- function(cfg, id, kind, model_id = NULL, reference_date = NULL,
                                    scheme = "remote") {
   cfg <- reforecast_buckets(cfg)
   key <- paste0("reforecast_", kind, "_bucket")
   parts <- c(paste0("project_id=", cfg$project_id), paste0("reforecast_id=", id),
              if (!is.null(model_id)) paste0("model_id=", model_id),
-             if (!is.null(origin)) paste0("origin=", format(origin)))
+             if (!is.null(reference_date)) paste0("reference_date=", format(reference_date)))
   bucket_uri(cfg, key, parts, scheme = scheme)
 }
 
@@ -333,22 +343,24 @@ write_store_parquet <- function(rows, remote) {
 
 # The packages ------------------------------------------------------------------------------------
 
-#' Split targets into what is known at an origin and what a forecast from it is scored on
+#' Split targets into what is known at a reference date and what a forecast from it is scored on
 #'
 #' The rule of a reforecast package. A row observed over `[datetime, datetime + duration)` is
 #'
-#' * **train** when its period has ended and been published by the origin:
-#'   `datetime + duration <= origin - latency_days` (and `datetime >= train_from`);
-#' * **eval** when `origin <= datetime <= origin + horizon` (days), as real-time scoring counts it;
-#' * in neither when its period straddles the origin, or ended before it but was not published yet.
+#' * **train** when its period has ended and been published by the reference date:
+#'   `datetime + duration <= reference_date - latency_days` (and `datetime >= train_from`);
+#' * **eval** when `reference_date <= datetime <= reference_date + horizon` (days), as real-time
+#'   scoring counts it;
+#' * in neither when its period straddles the reference date, or ended before it but was not
+#'   published yet.
 #'
-#' The end of the period decides: a weekly observation dated three days before the origin covers
-#' four days after it, so it is in neither. The train rows come from `as_of_rows` (the targets as
-#' they were known at the origin: a snapshot, or today's targets in latency mode); the eval rows
-#' from `truth_rows` (the targets frozen at the set's `truth_as_of`).
+#' The end of the period decides: a weekly observation dated three days before the reference date
+#' covers four days after it, so it is in neither. The train rows come from `as_of_rows` (the
+#' targets as they were known at the reference date: a snapshot, or today's targets in latency
+#' mode); the eval rows from `truth_rows` (the targets frozen at the set's `truth_as_of`).
 #'
 #' @param as_of_rows,truth_rows Targets (`datetime`, `duration`, `variable`, `observation`, ...).
-#' @param origin The origin, a date or date-time (UTC).
+#' @param reference_date The reference date, a date or date-time (UTC).
 #' @param horizon Days ahead to score.
 #' @param latency_days A number, or a named number per variable: days between the end of an
 #'   observation's period and its publication. 0 in the exact (snapshot) modes.
@@ -361,9 +373,9 @@ write_store_parquet <- function(rows, remote) {
 #' s <- reforecast_split(t, t, as.Date("2024-01-06"), horizon = 2, latency_days = 1)
 #' s$train$datetime
 #' s$eval$datetime
-reforecast_split <- function(as_of_rows, truth_rows, origin, horizon, latency_days = 0,
+reforecast_split <- function(as_of_rows, truth_rows, reference_date, horizon, latency_days = 0,
                              train_from = NULL) {
-  origin <- lubridate::as_datetime(format(as.Date(origin)), tz = "UTC")
+  reference_date <- lubridate::as_datetime(format(as.Date(reference_date)), tz = "UTC")
   lag_of <- function(variable) {
     if (is.null(names(latency_days))) return(rep(latency_days, length(variable)))
     unname(latency_days[variable])
@@ -374,13 +386,13 @@ reforecast_split <- function(as_of_rows, truth_rows, origin, horizon, latency_da
   }
   as_of_rows$datetime <- lubridate::as_datetime(as_of_rows$datetime)
   truth_rows$datetime <- lubridate::as_datetime(truth_rows$datetime)
-  published_by <- origin - lag_of(as_of_rows$variable) * 86400
+  published_by <- reference_date - lag_of(as_of_rows$variable) * 86400
   keep <- !is.na(as_of_rows$observation) & period_end(as_of_rows) <= published_by
   if (!is.null(train_from)) {
     keep <- keep & as_of_rows$datetime >= lubridate::as_datetime(format(as.Date(train_from)))
   }
-  in_eval <- !is.na(truth_rows$observation) & truth_rows$datetime >= origin &
-    truth_rows$datetime <= origin + horizon * 86400
+  in_eval <- !is.na(truth_rows$observation) & truth_rows$datetime >= reference_date &
+    truth_rows$datetime <= reference_date + horizon * 86400
   list(train = as_of_rows[keep, , drop = FALSE], eval = truth_rows[in_eval, , drop = FALSE])
 }
 
@@ -448,29 +460,29 @@ group_snapshots <- function(cfg, group) {
   out[order(out$pub_date), ]
 }
 
-# The weather of an origin from the challenge's own `weather` datasets: the run initialised at
-# the origin, and the analysis before it: from `train_from` (or the weather stage's
+# The weather of a reference date from the challenge's own `weather` datasets: the run initialised
+# at the reference date, and the analysis before it: from `train_from` (or the weather stage's
 # `analysis_start`),
 # or only the last `weather_history_days` days when the set caps it. NULL each when the
 # challenge has no `weather` block or the data are not published.
-reforecast_weather <- function(cfg, set, origin) {
+reforecast_weather <- function(cfg, set, reference_date) {
   if (is.null(cfg$weather)) return(list(forecast = NULL, history = NULL))
   s <- weather_settings(cfg)
   sites <- set$sites
   run_url <- supporting_data_url(cfg, s$forecast_name, "PT1H", "parquet",
-                                 partition = "reference_date", value = format(origin))
+                                 partition = "reference_date", value = format(reference_date))
   forecast <- read_store_parquet(cfg, run_url)
   # The whole past by default, so a model can train on every year of targets with its weather.
-  start <- if (!is.null(set$weather_history_days)) origin - set$weather_history_days else
+  start <- if (!is.null(set$weather_history_days)) reference_date - set$weather_history_days else
     max(set$train_from %||% as.Date(s$analysis_start), as.Date(s$analysis_start))
-  years <- seq(as.integer(format(start, "%Y")), as.integer(format(origin, "%Y")))
+  years <- seq(as.integer(format(start, "%Y")), as.integer(format(reference_date, "%Y")))
   history <- purrr::map(years, function(y) {
     read_store_parquet(cfg, supporting_data_url(cfg, s$analysis_name, "PT1H", "parquet",
                                                 partition = "year", value = y))
   }) |>
     purrr::compact() |>
     purrr::list_rbind()
-  cut <- lubridate::as_datetime(format(origin))
+  cut <- lubridate::as_datetime(format(reference_date))
   if (nrow(history) > 0) {
     history$datetime <- lubridate::as_datetime(history$datetime)
     history <- history[history$datetime < cut &
@@ -494,47 +506,48 @@ file_record <- function(rows, url, checksum) {
 
 #' Build the packages of a reforecast set
 #'
-#' For each origin not built yet (or every origin with `rebuild`), writes the train, eval and
-#' weather files and the manifest (see the top of `R/reforecast.R` for the layout), then runs the
-#' set's reference baselines on each origin's train file and scores them on its eval file. A
-#' package is never changed afterwards unless rebuilt: a set is frozen.
+#' For each reference date not built yet (or every reference date with `rebuild`), writes the train,
+#' eval and weather files and the manifest (see the top of `R/reforecast.R` for the layout), then
+#' runs the set's reference baselines on each reference date's train file and scores them on its
+#' eval file. A package is never changed afterwards unless rebuilt: a set is frozen.
 #'
 #' The train rows are cut by the set's `as_of`: `latency` (today's targets, the rows published
 #' `latency_days` after their period ended), `snapshot` (the latest snapshot strictly before the
-#' origin; an origin with none is an error) or `auto` (a snapshot where there is one, else latency).
-#' The eval rows come from today's targets, or from the snapshot of `truth_as_of` when the set
-#' gives an earlier date. The manifest records the method used for each origin.
+#' reference date; a reference date with none is an error) or `auto` (a snapshot where there is one,
+#' else latency). The eval rows come from today's targets, or from the snapshot of `truth_as_of`
+#' when the set gives an earlier date. The manifest records the method used for each reference date.
 #'
 #' @inheritParams config_get
 #' @param id The set's id.
-#' @param origins Only these origins (dates); default all of the set's.
-#' @param rebuild Build origins that are built already again.
+#' @param reference_dates Only these reference dates (dates); default all of the set's.
+#' @param rebuild Build reference dates that are built already again.
 #' @param now The time of the build (the default `truth_as_of`).
-#' @param kinds Rewrite only these files of origins already built (`"weather_forecast"`,
+#' @param kinds Rewrite only these files of reference dates already built (`"weather_forecast"`,
 #'   `"weather_history"`), leaving the train and eval files, the baselines and their scores as
 #'   they are; see [refresh_reforecast_files()]. `NULL` builds whole packages.
-#' @return A tibble with one row per origin built: `origin`, `as_of_method`, the rows of each file.
+#' @return A tibble with one row per reference date built: `reference_date`, `as_of_method`, the
+#'   rows of each file.
 #' @export
-build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys.time(),
+build_reforecast <- function(cfg, id, reference_dates = NULL, rebuild = FALSE, now = Sys.time(),
                              kinds = NULL) {
   if (!is.null(kinds)) {
-    return(refresh_reforecast_files(cfg, id, kinds, origins = origins, now = now))
+    return(refresh_reforecast_files(cfg, id, kinds, reference_dates = reference_dates, now = now))
   }
   set <- reforecast_set(cfg, id)
-  origins <- if (is.null(origins)) set$origins else as.Date(origins)
-  unknown <- setdiff(format(origins), format(set$origins))
-  if (length(unknown) > 0) cli::cli_abort("Not origins of {.val {id}}: {.val {unknown}}.")
+  reference_dates <- if (is.null(reference_dates)) set$reference_dates else as.Date(reference_dates)
+  unknown <- setdiff(format(reference_dates), format(set$reference_dates))
+  if (length(unknown) > 0) cli::cli_abort("Not reference dates of {.val {id}}: {.val {unknown}}.")
   remote_connect(cfg, "main", anonymous = read_anonymously_without_key(cfg))
 
   if (!rebuild) {
     folder <- reforecast_url(cfg, id, "manifest", scheme = "remote")
     built <- list_store_files(cfg, folder)
-    done <- as.Date(sub(".*origin=([0-9-]{10})\\.json$", "\\1", built[grepl("\\.json$", built)]))
-    origins <- origins[!format(origins) %in% format(done)]
+    done <- built_reference_dates(built)
+    reference_dates <- reference_dates[!format(reference_dates) %in% format(done)]
   }
-  if (length(origins) == 0) {
-    log_step("Reforecast {id}: every origin is built")
-    return(invisible(tibble::tibble(origin = as.Date(character()))))
+  if (length(reference_dates) == 0) {
+    log_step("Reforecast {id}: every reference date is built")
+    return(invisible(tibble::tibble(reference_date = as.Date(character()))))
   }
 
   vars <- target_variables(cfg)
@@ -555,36 +568,38 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
     truth_as_of <- pick$pub_date[nrow(pick)]
   }
 
-  rows <- purrr::map(as.list(origins), function(origin) {
-    origin <- as.Date(origin)
-    log_step("Reforecast {id}: origin {origin}")
+  rows <- purrr::map(as.list(reference_dates), function(reference_date) {
+    reference_date <- as.Date(reference_date)
+    log_step("Reforecast {id}: reference date {reference_date}")
     method <- "latency"
     snapshot_date <- NULL
     as_of <- today_rows
     lag <- latency
     if (!is.null(snapshots)) {
-      before <- snapshots[snapshots$pub_date < origin, ]
+      before <- snapshots[snapshots$pub_date < reference_date, ]
       if (nrow(before) > 0) {
         method <- "snapshot"
         snapshot_date <- before$pub_date[nrow(before)]
         as_of <- reforecast_rows(read_store_parquet(cfg, before$url[nrow(before)]), set)
         lag <- 0
       } else if (set$as_of == "snapshot") {
-        cli::cli_abort("{id}: no snapshot before origin {origin}; use `as_of: auto` or `latency`.")
+        cli::cli_abort(paste("{id}: no snapshot before reference date {reference_date};",
+                             "use `as_of: auto` or `latency`."))
       }
     }
-    split <- reforecast_split(as_of, truth, origin, set$horizon, lag, set$train_from)
-    weather <- reforecast_weather(cfg, set, origin)
+    split <- reforecast_split(as_of, truth, reference_date, set$horizon, lag, set$train_from)
+    weather <- reforecast_weather(cfg, set, reference_date)
     files <- list(train = split$train, eval = split$eval,
                   weather_forecast = weather$forecast, weather_history = weather$history)
     records <- purrr::imap(files, function(data, kind) {
       if (is.null(data)) return(file_record(NULL))
-      remote <- reforecast_url(cfg, id, kind, origin, scheme = "remote")
+      remote <- reforecast_url(cfg, id, kind, reference_date, scheme = "remote")
       checksum <- write_store_parquet(data, remote)
-      file_record(data, reforecast_url(cfg, id, kind, origin), checksum)
+      file_record(data, reforecast_url(cfg, id, kind, reference_date), checksum)
     })
     manifest <- list(
-      schema = 1L, reforecast_id = id, origin = format(origin), built = format_utc(now),
+      schema = 1L, reforecast_id = id, reference_date = format(reference_date),
+      built = format_utc(now),
       as_of_method = method, snapshot_pub_date = if (!is.null(snapshot_date)) format(snapshot_date),
       latency_days = if (method == "latency") as.list(latency), truth_as_of = format(truth_as_of),
       horizon = set$horizon, variables = as.list(set$variables), files = records
@@ -592,13 +607,15 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
     path <- tempfile(fileext = ".json")
     jsonlite::write_json(purrr::compact(manifest), path, auto_unbox = TRUE, null = "null",
                          digits = NA, pretty = TRUE)
-    upload_file(path, reforecast_url(cfg, id, "manifest", origin, scheme = "remote"))
+    upload_file(path, reforecast_url(cfg, id, "manifest", reference_date, scheme = "remote"))
     unlink(path)
     if (is.null(weather$forecast)) {
-      cli::cli_warn("{id} {origin}: no GEFS forecast published for this date; none in the package.")
+      cli::cli_warn(paste("{id} {reference_date}: no GEFS forecast published for this date;",
+                          "none in the package."))
     }
-    run_reforecast_references(cfg, set, origin, split, now)
-    tibble::tibble(origin = origin, as_of_method = method, train = nrow(split$train),
+    run_reforecast_references(cfg, set, reference_date, split, now)
+    tibble::tibble(reference_date = reference_date, as_of_method = method,
+                   train = nrow(split$train),
                    eval = nrow(split$eval), weather_forecast = records$weather_forecast$rows,
                    weather_history = records$weather_history$rows)
   })
@@ -608,21 +625,22 @@ build_reforecast <- function(cfg, id, origins = NULL, rebuild = FALSE, now = Sys
 #' Rewrite the weather files of a set's packages, or rerun its baselines, and nothing else
 #'
 #' For a change in how the weather is packaged (for example the whole analysis instead of a year
-#' of it): the `weather_forecast` and/or `weather_history` files of every origin already built
-#' are written again and their entries in the manifest replaced. The train and eval files, the
+#' of it): the `weather_forecast` and/or `weather_history` files of every reference date already
+#' built are written again and their entries in the manifest replaced. The train and eval files, the
 #' reference baselines and every score stay as they are, so a published set is not unfrozen and
 #' no submission's score changes. Run by the `reforecast` stage with `rebuild` and the kinds,
 #' e.g. `reforecast build <id> rebuild weather_history`.
 #'
-#' With `"baselines"` in `kinds`, the set's `references` are run again on each origin's frozen
-#' train file and scored on its eval file (for example after adding a baseline to `references`):
-#' a new submission of each reference, which the summary takes as its latest. The packages are not
-#' rewritten.
+#' With `"baselines"` in `kinds`, the set's `references` are run again on each reference date's
+#' frozen train file and scored on its eval file (for example after adding a baseline to
+#' `references`): a new submission of each reference, which the summary takes as its latest. The
+#' packages are not rewritten.
 #'
 #' @inheritParams build_reforecast
-#' @return A tibble with one row per origin rewritten: `origin` and the rows of each file written.
+#' @return A tibble with one row per reference date rewritten: `reference_date` and the rows of each
+#'   file written.
 #' @export
-refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins = NULL,
+refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", reference_dates = NULL,
                                      now = Sys.time()) {
   allowed <- c("weather_forecast", "weather_history", "baselines")
   bad <- setdiff(kinds, allowed)
@@ -636,24 +654,31 @@ refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins
   set <- reforecast_set(cfg, id)
   remote_connect(cfg, "main", anonymous = read_anonymously_without_key(cfg))
   built <- list_store_files(cfg, reforecast_url(cfg, id, "manifest", scheme = "remote"))
-  done <- as.Date(sub(".*origin=([0-9-]{10})\\.json$", "\\1", built[grepl("\\.json$", built)]))
-  origins <- if (is.null(origins)) done else as.Date(origins)[as.Date(origins) %in% done]
-  rows <- purrr::map(as.list(sort(origins)), function(origin) {
-    origin <- as.Date(origin)
-    manifest <- read_store_json(cfg, reforecast_url(cfg, id, "manifest", origin))
+  done <- built_reference_dates(built)
+  reference_dates <- if (is.null(reference_dates)) {
+    done
+  } else {
+    as.Date(reference_dates)[as.Date(reference_dates) %in% done]
+  }
+  rows <- purrr::map(as.list(sort(reference_dates)), function(reference_date) {
+    reference_date <- as.Date(reference_date)
+    manifest <- read_store_json(cfg, reforecast_url(cfg, id, "manifest", reference_date))
     if (is.null(manifest)) return(NULL)
     if (baselines) {
-      # The references again, on the origin's own frozen train file, scored on its eval file: a
-      # new submission of each, which the summary uses (each model's latest per origin).
-      split <- list(train = read_store_parquet(cfg, reforecast_url(cfg, id, "train", origin)),
-                    eval = read_store_parquet(cfg, reforecast_url(cfg, id, "eval", origin)))
+      # The references again, on the reference date's own frozen train file, scored on its eval
+      # file: a new submission of each, which the summary uses (each model's latest per reference
+      # date).
+      split <- list(train = read_store_parquet(cfg,
+                                               reforecast_url(cfg, id, "train", reference_date)),
+                    eval = read_store_parquet(cfg, reforecast_url(cfg, id, "eval", reference_date)))
       if (!is.null(split$train) && !is.null(split$eval)) {
-        run_reforecast_references(cfg, set, origin, split, now)
-        log_step("Reforecast {id}: origin {origin}: baselines {toString(set$references)} run")
+        run_reforecast_references(cfg, set, reference_date, split, now)
+        log_step(paste("Reforecast {id}: reference date {reference_date}:",
+                       "baselines {toString(set$references)} run"))
       }
-      if (length(kinds) == 0) return(tibble::tibble(origin = origin))
+      if (length(kinds) == 0) return(tibble::tibble(reference_date = reference_date))
     }
-    weather <- reforecast_weather(cfg, set, origin)
+    weather <- reforecast_weather(cfg, set, reference_date)
     files <- list(weather_forecast = weather$forecast, weather_history = weather$history)[kinds]
     for (kind in kinds) {
       data <- files[[kind]]
@@ -661,8 +686,9 @@ refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins
         manifest$files[[kind]] <- file_record(NULL)
         next
       }
-      checksum <- write_store_parquet(data, reforecast_url(cfg, id, kind, origin, "remote"))
-      manifest$files[[kind]] <- file_record(data, reforecast_url(cfg, id, kind, origin), checksum)
+      checksum <- write_store_parquet(data, reforecast_url(cfg, id, kind, reference_date, "remote"))
+      manifest$files[[kind]] <- file_record(data, reforecast_url(cfg, id, kind, reference_date),
+                                            checksum)
     }
     refreshed <- list(at = format_utc(now), files = as.list(kinds))
     manifest$refreshed <- c(manifest$refreshed, list(refreshed))
@@ -670,9 +696,10 @@ refresh_reforecast_files <- function(cfg, id, kinds = "weather_history", origins
     on.exit(unlink(path), add = TRUE)
     jsonlite::write_json(purrr::compact(manifest), path, auto_unbox = TRUE, null = "null",
                          digits = NA, pretty = TRUE)
-    upload_file(path, reforecast_url(cfg, id, "manifest", origin, scheme = "remote"))
-    log_step("Reforecast {id}: origin {origin}: {paste(kinds, collapse = ', ')} rewritten")
-    tibble::as_tibble(c(list(origin = origin),
+    upload_file(path, reforecast_url(cfg, id, "manifest", reference_date, scheme = "remote"))
+    log_step(paste("Reforecast {id}: reference date {reference_date}:",
+                   "{paste(kinds, collapse = ', ')} rewritten"))
+    tibble::as_tibble(c(list(reference_date = reference_date),
                         lapply(files, function(d) if (is.null(d)) 0L else nrow(d))))
   })
   invisible(purrr::list_rbind(purrr::compact(rows)))
@@ -697,9 +724,9 @@ read_store_json <- function(cfg, url) {
   if (ok) jsonlite::read_json(local) else NULL
 }
 
-# The set's reference baselines at one origin: each runs on the origin's train file (so it knows
-# only what a forecaster knew), and its forecast is stored and scored like a team's.
-run_reforecast_references <- function(cfg, set, origin, split, now = Sys.time()) {
+# The set's reference baselines at one reference date: each runs on the reference date's train file
+# (so it knows only what a forecaster knew), and its forecast is stored and scored like a team's.
+run_reforecast_references <- function(cfg, set, reference_date, split, now = Sys.time()) {
   baselines <- Filter(function(b) b$model_id %in% set$references,
                       group_config(cfg, set$group)$baselines %||% list())
   vars <- target_variables(cfg)
@@ -714,10 +741,12 @@ run_reforecast_references <- function(cfg, set, origin, split, now = Sys.time())
       b$args$horizon <- if (is.null(own_horizon)) set$horizon else min(set$horizon, own_horizon)
       these <- mine[mine$duration == duration, ]
       failed <- function(e) {
-        cli::cli_warn("{set$id} {origin}: baseline {b$model_id} failed: {conditionMessage(e)}")
+        cli::cli_warn(paste("{set$id} {reference_date}: baseline {b$model_id} failed:",
+                            "{conditionMessage(e)}"))
         NULL
       }
-      forecast <- tryCatch(run_baseline(b, split$train, these, cfg, reference_date = origin),
+      forecast <- tryCatch(run_baseline(b, split$train, these, cfg,
+                                        reference_date = reference_date),
                            error = failed)
       if (is.null(forecast) || nrow(forecast) == 0) next
       if (!is.null(set$sites)) forecast <- forecast[forecast$site_id %in% set$sites, ]
@@ -729,21 +758,21 @@ run_reforecast_references <- function(cfg, set, origin, split, now = Sys.time())
 
 # Forecasts and scores -----------------------------------------------------------------------------
 
-# Read an origin's eval file.
-read_reforecast_eval <- function(cfg, id, origin) {
-  read_store_parquet(cfg, reforecast_url(cfg, id, "eval", origin))
+# Read a reference date's eval file.
+read_reforecast_eval <- function(cfg, id, reference_date) {
+  read_store_parquet(cfg, reforecast_url(cfg, id, "eval", reference_date))
 }
 
 #' Store and score one reforecast submission
 #'
-#' Writes the forecast rows of each origin to the forecasts tree and their scores on the origin's
-#' eval file to the scores tree, one file per model, origin and publication time. Scoring uses
-#' [score_rows()], as real time does; rows with no observation are kept unscored.
+#' Writes the forecast rows of each reference date to the forecasts tree and their scores on the
+#' reference date's eval file to the scores tree, one file per model, reference date and publication
+#' time. Scoring uses [score_rows()], as real time does; rows with no observation are kept unscored.
 #'
 #' @inheritParams config_get
 #' @param set A set from [reforecast_sets()].
-#' @param forecast Standardised forecast rows (one model) for origins of the set.
-#' @param eval The eval rows, or `NULL` to read each origin's eval file.
+#' @param forecast Standardised forecast rows (one model) for reference dates of the set.
+#' @param eval The eval rows, or `NULL` to read each reference date's eval file.
 #' @param pub_datetime The publication time of this submission.
 #' @return The number of rows scored, invisibly.
 #' @export
@@ -799,9 +828,10 @@ reforecast_key <- function(key) {
 #' Used by the submissions stage for a file under a model's reforecast folder
 #' (`reforecasts/<id>/`). The set must exist, and every row must name it in a `reforecast_id`
 #' column (required, on both routes); rows are kept when their reference date is one of the
-#' set's origins, their variable,
-#' duration and site are the set's, and they are from the origin to the set's horizon. The rows are
-#' standardised as real-time forecasts are. Storing and scoring them is [store_reforecast()]'s.
+#' set's reference dates, their variable,
+#' duration and site are the set's, and they are from the reference date to the set's horizon. The
+#' rows are standardised as real-time forecasts are. Storing and scoring them is
+#' [store_reforecast()]'s.
 #'
 #' @inheritParams config_get
 #' @param fc The forecast, read and validated.
@@ -841,7 +871,7 @@ process_reforecast_rows <- function(fc, cfg, id, model_id, warned = character(),
   vars <- vars[vars$group == set$group & vars$variable %in% set$variables, ]
   sites <- set$sites %||% as.character(read_sites(cfg, set$group)$site_id)
   reason <- dplyr::case_when(
-    !format(reference) %in% format(set$origins) ~ "reference date is not an origin of the set",
+    !format(reference) %in% format(set$reference_dates) ~ "reference date is not one of the set's",
     !paste(fc$variable, fc$duration) %in% paste(vars$variable, vars$duration) ~
       "variable and duration are not the set's",
     !as.character(fc$site_id) %in% sites ~ "site is not one of the set's",
@@ -879,7 +909,7 @@ process_reforecast_rows <- function(fc, cfg, id, model_id, warned = character(),
 #' @inheritParams config_get
 #' @param id The set's id.
 #' @return A tibble of every scored row of every model and submission (with `model_id`,
-#'   `origin` and `pub_datetime`), or `NULL` when nothing is scored yet.
+#'   `reference_date` and `pub_datetime`), or `NULL` when nothing is scored yet.
 #' @export
 read_reforecast_scores <- function(cfg, id) {
   remote <- reforecast_results_uri(cfg, id, "scores", scheme = "remote")
@@ -900,19 +930,21 @@ read_reforecast_scores <- function(cfg, id) {
 # Two sets of score rows as one.
 rbind_scores <- function(a, b) dplyr::bind_rows(a, b)
 
-# Each model's latest submission for each origin (those published before `before`, when given).
+# Each model's latest submission for each reference date (those published before `before`, when
+# given).
 latest_reforecast <- function(scores, before = NULL) {
   scores$pub_datetime <- lubridate::as_datetime(scores$pub_datetime)
   if (!is.null(before)) scores <- scores[scores$pub_datetime < before, ]
-  scores$origin <- format(as.Date(lubridate::as_datetime(scores$reference_datetime)))
+  scores$reference_date <- format(as.Date(lubridate::as_datetime(scores$reference_datetime)))
   scores |>
-    dplyr::filter(.data$pub_datetime == max(.data$pub_datetime), .by = c("model_id", "origin"))
+    dplyr::filter(.data$pub_datetime == max(.data$pub_datetime),
+                  .by = c("model_id", "reference_date"))
 }
 
-# The cells (origin, site, position, variable, datetime) a row stands for.
+# The cells (reference date, site, position, variable, datetime) a row stands for.
 reforecast_cell <- function(rows) {
   positions <- present_positions(rows)
-  parts <- c(list(rows$origin, rows$site_id, rows$variable,
+  parts <- c(list(rows$reference_date, rows$site_id, rows$variable,
                   format(lubridate::as_datetime(rows$datetime))),
              lapply(positions, function(p) rows[[p]]))
   do.call(paste, c(parts, sep = "\r"))
@@ -920,17 +952,17 @@ reforecast_cell <- function(rows) {
 
 #' Summarise a reforecast set
 #'
-#' From each model's latest submission for each origin: coverage (the share of the cells the
+#' From each model's latest submission for each reference date: coverage (the share of the cells the
 #' reference baselines scored that the model scored too), the mean CRPS and log score (within
-#' each origin first, then across origins, so an origin with more rows does not weigh more),
-#' skill against the reference model on the cells both scored, bootstrap intervals over origins,
-#' and the same by horizon and by named event.
+#' each reference date first, then across reference dates, so a reference date with more rows does
+#' not weigh more), skill against the reference model on the cells both scored, bootstrap intervals
+#' over reference dates, and the same by horizon and by named event.
 #'
 #' @param scores Rows from [read_reforecast_scores()].
 #' @param set A set from [reforecast_sets()].
 #' @param reference The reference model skill is measured against (default the set's first).
 #' @param before Use only submissions published before this time (see [reforecast_flags()]).
-#' @param n_boot Bootstrap resamples of the origins.
+#' @param n_boot Bootstrap resamples of the reference dates.
 #' @param seed Random seed of the bootstrap.
 #' @return A list with `models` (one row per model), `horizon` and `events`.
 #' @export
@@ -946,14 +978,15 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
   names(base)[2] <- "crps_base"
   rows <- dplyr::left_join(rows, base[!duplicated(base$cell), ], by = "cell")
 
-  # Per origin, then across origins; skill from the per-origin means of the matched cells.
-  per_origin <- function(r) {
+  # Per reference date, then across reference dates; skill from the per-reference-date means of the
+  # matched cells.
+  per_reference_date <- function(r) {
     # The matched means first: once `crps` is summarised it hides the column.
     dplyr::summarise(r,
                      crps_matched = mean(.data$crps[!is.na(.data$crps_base)]),
                      base_matched = mean(.data$crps_base[!is.na(.data$crps_base)]),
                      logs = mean(.data$logs[is.finite(.data$logs)]), crps = mean(.data$crps),
-                     .by = c("model_id", "origin"))
+                     .by = c("model_id", "reference_date"))
   }
   across <- function(o) {
     skill <- if (all(is.na(o$base_matched))) NA_real_ else
@@ -962,7 +995,7 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
   }
   set.seed(seed)
   models <- purrr::map(split(rows, rows$model_id), function(r) {
-    o <- per_origin(r)
+    o <- per_reference_date(r)
     point <- across(o)
     boot <- vapply(seq_len(n_boot), function(i) {
       across(o[sample(nrow(o), replace = TRUE), ])
@@ -970,7 +1003,7 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
     interval <- function(k) unname(stats::quantile(boot[k, ], c(0.025, 0.975), na.rm = TRUE))
     tibble::tibble(
       model_id = r$model_id[1], reference = r$model_id[1] %in% set$references,
-      n_origins = nrow(o), coverage = if (length(expected) == 0) NA_real_ else
+      n_reference_dates = nrow(o), coverage = if (length(expected) == 0) NA_real_ else
         mean(expected %in% r$cell),
       crps = point[["crps"]], crps_low = interval("crps")[1], crps_high = interval("crps")[2],
       logs = point[["logs"]], skill = point[["skill"]],
@@ -986,9 +1019,9 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
                      .by = c("model_id", "horizon")) |>
     dplyr::arrange(.data$model_id, .data$horizon)
   events <- purrr::map(set$events, function(ev) {
-    r <- rows[rows$origin %in% format(ev$dates), ]
+    r <- rows[rows$reference_date %in% format(ev$dates), ]
     if (nrow(r) == 0) return(NULL)
-    o <- per_origin(r)
+    o <- per_reference_date(r)
     purrr::map(split(o, o$model_id), function(m) {
       a <- across(m)
       tibble::tibble(event = ev$name, model_id = m$model_id[1], crps = a[["crps"]],
@@ -1005,13 +1038,13 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
 #' Compare each model's reforecast skill with its real-time skill
 #'
 #' The leakage check. For a model with reforecast scores and real-time scores, the reforecast
-#' that counts is each origin's latest submission made **before the model's first real-time
+#' that counts is each reference date's latest submission made **before the model's first real-time
 #' forecast** (later ones could be tuned to what it saw in real time). Its skill against the
-#' reference, with the bootstrap interval over origins, is compared with the model's real-time
-#' skill against the same model, on the set's variables and sites, at matched horizons, and
-#' only in the months of the year the set's origins are in (skill varies with season). A model
-#' is flagged when its real-time skill is below the interval, once it has `min_dates` real-time
-#' reference dates.
+#' reference, with the bootstrap interval over reference dates, is compared with the model's
+#' real-time skill against the same model, on the set's variables and sites, at matched horizons,
+#' and only in the months of the year the set's reference dates are in (skill varies with season). A
+#' model is flagged when its real-time skill is below the interval, once it has `min_dates`
+#' real-time reference dates.
 #'
 #' @param scores Rows from [read_reforecast_scores()].
 #' @param realtime Real-time scores (`model_id`, `variable`, `site_id`, `reference_datetime`,
@@ -1033,7 +1066,7 @@ reforecast_flags <- function(scores, realtime, set, reference = set$references[1
   realtime$reference_datetime <- lubridate::as_datetime(realtime$reference_datetime)
   realtime <- realtime[realtime$variable %in% set$variables & !is.na(realtime$crps), ]
   if (!is.null(set$sites)) realtime <- realtime[realtime$site_id %in% set$sites, ]
-  months <- unique(format(set$origins, "%m"))
+  months <- unique(format(set$reference_dates, "%m"))
   realtime <- realtime[format(realtime$reference_datetime, "%m") %in% months, ]
   realtime$horizon <- round(as.numeric(difftime(lubridate::as_datetime(realtime$datetime),
                                                 realtime$reference_datetime, units = "days")))
@@ -1097,7 +1130,7 @@ stage_reforecasts <- function(cfg, inputs) {
   })
 }
 
-# data/reforecasts.json: the sets, their origins and where their files are.
+# data/reforecasts.json: the sets, their reference dates and where their files are.
 reforecast_index_json <- function(cfg, staged, now) {
   sets <- lapply(staged, function(s) {
     set <- s$set
@@ -1108,7 +1141,7 @@ reforecast_index_json <- function(cfg, staged, now) {
     purrr::compact(list(
       id = set$id, title = set$title, group = set$group, variables = as.list(set$variables),
       sites = if (!is.null(set$sites)) as.list(set$sites), horizon = set$horizon,
-      as_of = set$as_of, origins = as.list(format(set$origins)),
+      as_of = set$as_of, reference_dates = as.list(format(set$reference_dates)),
       references = as.list(set$references), events = events, files = files,
       positions = if (!is.null(set$positions)) lapply(set$positions, purrr::compact),
       n_models = if (!is.null(s$scores)) length(unique(s$scores$model_id)) else 0L
@@ -1135,7 +1168,7 @@ reforecast_board <- function(scores, realtime, set) {
       ))
     }
     purrr::compact(list(
-      model_id = m$model_id, reference = m$reference, origins = m$n_origins,
+      model_id = m$model_id, reference = m$reference, n_reference_dates = m$n_reference_dates,
       coverage = jnum(m$coverage), crps = jnum(m$crps),
       crps_interval = jarr(c(m$crps_low, m$crps_high), 4),
       logs = jnum(m$logs), skill = jnum(m$skill),
@@ -1188,16 +1221,16 @@ write_reforecast_data <- function(cfg, out_dir, staged, now) {
 
 #' Run the `reforecast` stage
 #'
-#' Builds the packages of the challenge's reforecast sets (all, or those named), each origin once,
-#' with the reference baselines; see [build_reforecast()]. Submissions are scored by the
+#' Builds the packages of the challenge's reforecast sets (all, or those named), each reference date
+#' once, with the reference baselines; see [build_reforecast()]. Submissions are scored by the
 #' submissions stage as they arrive, so this stage is run only when a set is added or rebuilt.
 #'
 #' @inheritParams config_get
 #' @param ids Set ids; default every set.
-#' @param rebuild Build origins that are built already again.
-#' @param kinds With `rebuild`, redo only these for the origins built (`weather_forecast`,
+#' @param rebuild Build reference dates that are built already again.
+#' @param kinds With `rebuild`, redo only these for the reference dates built (`weather_forecast`,
 #'   `weather_history`, `baselines`); see [refresh_reforecast_files()].
-#' @return The origins built, by set, invisibly.
+#' @return The reference dates built, by set, invisibly.
 #' @export
 run_reforecast <- function(cfg, ids = NULL, rebuild = FALSE, kinds = NULL) {
   sets <- reforecast_sets(cfg)

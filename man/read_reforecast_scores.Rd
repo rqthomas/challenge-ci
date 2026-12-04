@@ -13,7 +13,7 @@ read_reforecast_scores(cfg, id)
 }
 \value{
 A tibble of every scored row of every model and submission (with \code{model_id},
-\code{origin} and \code{pub_datetime}), or \code{NULL} when nothing is scored yet.
+\code{reference_date} and \code{pub_datetime}), or \code{NULL} when nothing is scored yet.
 }
 \description{
 Read the scores of a reforecast set

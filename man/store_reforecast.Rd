@@ -11,9 +11,9 @@ store_reforecast(cfg, set, forecast, eval = NULL, pub_datetime = Sys.time())
 
 \item{set}{A set from \code{\link[=reforecast_sets]{reforecast_sets()}}.}
 
-\item{forecast}{Standardised forecast rows (one model) for origins of the set.}
+\item{forecast}{Standardised forecast rows (one model) for reference dates of the set.}
 
-\item{eval}{The eval rows, or \code{NULL} to read each origin's eval file.}
+\item{eval}{The eval rows, or \code{NULL} to read each reference date's eval file.}
 
 \item{pub_datetime}{The publication time of this submission.}
 }
@@ -21,7 +21,7 @@ store_reforecast(cfg, set, forecast, eval = NULL, pub_datetime = Sys.time())
 The number of rows scored, invisibly.
 }
 \description{
-Writes the forecast rows of each origin to the forecasts tree and their scores on the origin's
-eval file to the scores tree, one file per model, origin and publication time. Scoring uses
-\code{\link[=score_rows]{score_rows()}}, as real time does; rows with no observation are kept unscored.
+Writes the forecast rows of each reference date to the forecasts tree and their scores on the
+reference date's eval file to the scores tree, one file per model, reference date and publication
+time. Scoring uses \code{\link[=score_rows]{score_rows()}}, as real time does; rows with no observation are kept unscored.
 }

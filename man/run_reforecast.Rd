@@ -11,16 +11,16 @@ run_reforecast(cfg, ids = NULL, rebuild = FALSE, kinds = NULL)
 
 \item{ids}{Set ids; default every set.}
 
-\item{rebuild}{Build origins that are built already again.}
+\item{rebuild}{Build reference dates that are built already again.}
 
-\item{kinds}{With \code{rebuild}, redo only these for the origins built (\code{weather_forecast},
+\item{kinds}{With \code{rebuild}, redo only these for the reference dates built (\code{weather_forecast},
 \code{weather_history}, \code{baselines}); see \code{\link[=refresh_reforecast_files]{refresh_reforecast_files()}}.}
 }
 \value{
-The origins built, by set, invisibly.
+The reference dates built, by set, invisibly.
 }
 \description{
-Builds the packages of the challenge's reforecast sets (all, or those named), each origin once,
-with the reference baselines; see \code{\link[=build_reforecast]{build_reforecast()}}. Submissions are scored by the
+Builds the packages of the challenge's reforecast sets (all, or those named), each reference date
+once, with the reference baselines; see \code{\link[=build_reforecast]{build_reforecast()}}. Submissions are scored by the
 submissions stage as they arrive, so this stage is run only when a set is added or rebuilt.
 }

@@ -732,36 +732,36 @@ lists what happened to each file (`processed`, `invalid` with the reason,
 
 ## Reforecasts
 
-A reforecast set (the config's `reforecasts` block) is a frozen list of past dates, *origins*, for
+A reforecast set (the config's `reforecasts` block) is a frozen list of past *reference dates*, for
 which teams forecast using only what existed on each date: a test bed before real time. It is not a
 leak-proof contest (the observations are public); the check is afterwards: a model whose real-time
 skill falls below its reforecast skill is flagged on the Reforecasts page.
 
 **Building a set.** Run the `reforecast` workflow by hand (trigger: `inst/workflows/reforecast.yaml`;
 stage: `Rscript -e 'challengeci::run_stage()' reforecast build [id] [rebuild]`, `run_reforecast()`).
-For each origin not built yet it writes, under
+For each reference date not built yet it writes, under
 `<targets_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/`:
 
 | Folder | What | Rule |
 |---|---|---|
-| `train/origin=<d>/` | targets known at the origin | a row whose period `[datetime, datetime + duration)` ended and was published by the origin: `datetime + duration <= origin - latency_days` (latency mode), or the latest snapshot before the origin (snapshot mode) |
-| `eval/origin=<d>/` | what a forecast from the origin is scored on | `origin <= datetime <= origin + horizon`, from the targets as of `truth_as_of` |
-| `weather_forecast/origin=<d>/` | the GEFS run initialised at the origin | a copy of the `weather` stage's `gefs-forecast` partition (none for a challenge without `weather`, or before its backfill) |
-| `weather_history/origin=<d>/` | the GEFS analysis before the origin | `gefs-analysis` from `train_from` (or its `analysis_start`) up to the origin, or the last `weather_history_days` when the set caps it |
-| `manifest/origin=<d>.json` | how each file was cut | `as_of_method` (`latency` or `snapshot`, per origin), rows, first and last `datetime`, MD5 |
+| `train/reference_date=<d>/` | targets known at the reference date | a row whose period `[datetime, datetime + duration)` ended and was published by the reference date: `datetime + duration <= reference_date - latency_days` (latency mode), or the latest snapshot before the reference date (snapshot mode) |
+| `eval/reference_date=<d>/` | what a forecast from the reference date is scored on | `reference_date <= datetime <= reference_date + horizon`, from the targets as of `truth_as_of` |
+| `weather_forecast/reference_date=<d>/` | the GEFS run initialised at the reference date | a copy of the `weather` stage's `gefs-forecast` partition (none for a challenge without `weather`, or before its backfill) |
+| `weather_history/reference_date=<d>/` | the GEFS analysis before the reference date | `gefs-analysis` from `train_from` (or its `analysis_start`) up to the reference date, or the last `weather_history_days` when the set caps it |
+| `manifest/reference_date=<d>.json` | how each file was cut | `as_of_method` (`latency` or `snapshot`, per reference date), rows, first and last `datetime`, MD5 |
 
 With `positions`, a set keeps only rows at its focal vertical positions (each `z` with its `z_ref`, for a
 site or variable if given; rows with no position are kept): in its train and eval files, and so in the
 baselines and the scores, and in submissions, whose other rows are dropped with the reason.
-Rows that straddle the origin, or ended before it but were not published yet, are in neither file
+Rows that straddle the reference date, or ended before it but were not published yet, are in neither file
 (the split is `reforecast_split()`). Then the set's `references` (the group's baselines) are run on
-each origin's train file and scored on its eval file. A built origin is never written again unless
+each reference date's train file and scored on its eval file. A built reference date is never written again unless
 the workflow is run with `rebuild`, which changes a published set: prefer a new id. To change only the weather files (for example
 after changing `weather_history_days`), run it with `rebuild` and `rewrite: weather_history` (stage:
 `reforecast build <id> rebuild weather_history`, `refresh_reforecast_files()`): the weather files and the
 manifests are rewritten, and the train and eval files, the baselines and every score stay as they are.
 To add a baseline to a set already built, add it to the set's `references` and run with `rebuild` and
-`rewrite: baselines`: the references run again on each origin's frozen train file and are scored on its
+`rewrite: baselines`: the references run again on each reference date's frozen train file and are scored on its
 eval file, as a new submission of each; the packages are not rewritten.
 
 **Submitting.** A team puts forecast files under `reforecasts/<id>/` in its repository
@@ -770,11 +770,11 @@ repository's files into two streams before reading them: files under the reforec
 reforecasts of the set named by the next folder, never real time, even when the real-time `path` is the
 repository root; a real-time file carrying a `reforecast_id` column is refused. A reforecast must have a
 `reforecast_id` column naming its set in every row (both routes), matching the folder. It keeps the
-rows whose reference date is an origin and whose variable, duration and site are the set's, up to its
+rows whose reference date is one of the set's and whose variable, duration and site are the set's, up to its
 horizon, and is scored on the spot against the eval files (`store_reforecast()`): one forecast file and
-one scores file per model, origin and submission, in `<forecasts_bucket>-reforecast/` and
+one scores file per model, reference date and submission, in `<forecasts_bucket>-reforecast/` and
 `<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest submission for
-each origin, and every one is kept. Reforecasts are not first-version-wins and use no units record. The
+each reference date, and every one is kept. Reforecasts are not first-version-wins and use no units record. The
 submission results have `stream: reforecast`.
 
 Through the bucket (for models registered with `location: bucket`, such as the organizers' own): a key
@@ -784,18 +784,18 @@ bucket's ownership rules apply as for real time; `submissions$min_reference_date
 reforecast is for a past date by design), nor the old-format exemption.
 
 **The summary** (`summarize_reforecast()`, the dashboard's `data/reforecast/<id>.json`): coverage (the
-share of the cells the reference models scored that a model scored), mean CRPS and log score per origin
-and then across origins, skill against the first reference on the cells both scored, bootstrap intervals
-over origins, by horizon and by event. **The flag** (`reforecast_flags()`): for a model also forecasting
-in real time, the reforecast that counts is its latest submission for each origin made *before its first
+share of the cells the reference models scored that a model scored), mean CRPS and log score per reference date
+and then across reference dates, skill against the first reference on the cells both scored, bootstrap intervals
+over reference dates, by horizon and by event. **The flag** (`reforecast_flags()`): for a model also forecasting
+in real time, the reforecast that counts is its latest submission for each reference date made *before its first
 real-time forecast*; its real-time skill against the same reference, in the months of the year of the
-origins, at the set's horizons, is compared with the reforecast skill's interval once it has 30
+reference dates, at the set's horizons, is compared with the reforecast skill's interval once it has 30
 real-time reference dates.
 
 **Real-time lateness.** Set `submissions$max_late_days` so that a back-dated forecast pushed to the
 real-time folder is dropped (and pointed at `reforecasts/`) instead of being scored as real time.
 
-**Tools.** `challenge reforecast tasks ID`, `challenge reforecast get ID --origin DATE`,
+**Tools.** `challenge reforecast tasks ID`, `challenge reforecast get ID --reference-date DATE`,
 `challenge reforecast score ID FILES`, `challenge reforecast check FILES` (also run by `_check-submission.yaml` on
 changed files under `reforecasts/`); in R `reforecast_get()` and `reforecast_score()`.
 

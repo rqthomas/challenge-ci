@@ -3,16 +3,21 @@
 \name{reforecast_get}
 \alias{reforecast_get}
 \alias{reforecast_score}
-\title{Reforecasts: get one origin's files, and score forecasts against them}
+\title{Reforecasts: get one reference date's files, and score forecasts against them}
 \usage{
-reforecast_get(id, origin, out = "reforecast-data", python = tools_python())
+reforecast_get(
+  id,
+  reference_date,
+  out = "reforecast-data",
+  python = tools_python()
+)
 
 reforecast_score(id, files, reference = NULL, python = tools_python())
 }
 \arguments{
 \item{id}{The set's id (the challenge's \code{reforecasts} block).}
 
-\item{origin}{The origin, a date.}
+\item{reference_date}{The reference date, a date.}
 
 \item{out}{Where to keep the files.}
 
@@ -23,11 +28,11 @@ reforecast_score(id, files, reference = NULL, python = tools_python())
 \item{reference}{A model to measure skill against (its forecast among \code{files}).}
 }
 \value{
-\code{reforecast_get()}: a list of tibbles named by kind (a kind the origin lacks is absent).
-\code{reforecast_score()}: a tibble of scored rows.
+\code{reforecast_get()}: a list of tibbles named by kind (a kind the reference date lacks is
+absent). \code{reforecast_score()}: a tibble of scored rows.
 }
 \description{
-A reforecast set is a list of past dates (origins) for which the challenge publishes, for each,
+A reforecast set is a list of past reference dates for which the challenge publishes, for each,
 the targets known then (\code{train}), the observations a forecast from then is scored on (\code{eval}),
 the GEFS weather forecast initialised then (\code{weather_forecast}) and the weather before it
 (\code{weather_history}). \code{reforecast_get()} runs \verb{challenge reforecast get} and reads the files back;

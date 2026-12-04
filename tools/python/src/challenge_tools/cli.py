@@ -8,7 +8,7 @@ COMMANDS = {
     "check-forecast": ("check_forecast", "check a forecast file before you push it"),
     "check-model": ("check_model", "check the model description in challenge-model.yaml"),
     "cleanup": ("cleanup", "delete forecast files the challenge has already processed"),
-    "reforecast": ("reforecast", "reforecasts: the origins of a set, one origin's files, local scoring"),
+    "reforecast": ("reforecast", "reforecasts: the reference dates of a set, one reference date's files, local scoring"),
     "read-results": ("results", "download the published forecasts or scores of every model, filtered"),
     "score": ("score", "score a forecast against the challenge's targets, as the challenge does"),
     "settings": ("settings", "print the addresses the tools find from challenge.yaml"),

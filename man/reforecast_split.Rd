@@ -2,12 +2,12 @@
 % Please edit documentation in R/reforecast.R
 \name{reforecast_split}
 \alias{reforecast_split}
-\title{Split targets into what is known at an origin and what a forecast from it is scored on}
+\title{Split targets into what is known at a reference date and what a forecast from it is scored on}
 \usage{
 reforecast_split(
   as_of_rows,
   truth_rows,
-  origin,
+  reference_date,
   horizon,
   latency_days = 0,
   train_from = NULL
@@ -16,7 +16,7 @@ reforecast_split(
 \arguments{
 \item{as_of_rows, truth_rows}{Targets (\code{datetime}, \code{duration}, \code{variable}, \code{observation}, ...).}
 
-\item{origin}{The origin, a date or date-time (UTC).}
+\item{reference_date}{The reference date, a date or date-time (UTC).}
 
 \item{horizon}{Days ahead to score.}
 
@@ -33,16 +33,18 @@ The rule of a reforecast package. A row observed over \verb{[datetime, datetime 
 }
 \details{
 \itemize{
-\item \strong{train} when its period has ended and been published by the origin:
-\code{datetime + duration <= origin - latency_days} (and \code{datetime >= train_from});
-\item \strong{eval} when \verb{origin <= datetime <= origin + horizon} (days), as real-time scoring counts it;
-\item in neither when its period straddles the origin, or ended before it but was not published yet.
+\item \strong{train} when its period has ended and been published by the reference date:
+\code{datetime + duration <= reference_date - latency_days} (and \code{datetime >= train_from});
+\item \strong{eval} when \verb{reference_date <= datetime <= reference_date + horizon} (days), as real-time
+scoring counts it;
+\item in neither when its period straddles the reference date, or ended before it but was not
+published yet.
 }
 
-The end of the period decides: a weekly observation dated three days before the origin covers
-four days after it, so it is in neither. The train rows come from \code{as_of_rows} (the targets as
-they were known at the origin: a snapshot, or today's targets in latency mode); the eval rows
-from \code{truth_rows} (the targets frozen at the set's \code{truth_as_of}).
+The end of the period decides: a weekly observation dated three days before the reference date
+covers four days after it, so it is in neither. The train rows come from \code{as_of_rows} (the
+targets as they were known at the reference date: a snapshot, or today's targets in latency
+mode); the eval rows from \code{truth_rows} (the targets frozen at the set's \code{truth_as_of}).
 }
 \examples{
 t <- tibble::tibble(datetime = as.POSIXct("2024-01-01", tz = "UTC") + 86400 * 0:9,

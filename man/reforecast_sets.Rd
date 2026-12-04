@@ -19,5 +19,5 @@ Reads the config's \code{reforecasts} list and fills in the defaults: \code{site
 \code{train_from} (none), \code{weather_history_days} (none: the whole published analysis
 from \code{train_from}, or from the \code{weather} stage's \code{analysis_start}), \code{references} (the group's
 baselines) and \code{events} (none). \code{reference_dates} (a list of dates, or \code{from}, \code{to} and
-\code{every}) become the \code{origins}.
+\code{every}) become the \code{reference_dates}.
 }

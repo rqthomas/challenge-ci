@@ -10,6 +10,16 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Reforecasts say "reference date", not "origin"**, as the config (`reference_dates`) and the
+  forecasts (`reference_datetime`) do. The published folders are `reference_date=<date>/` (were
+  `origin=<date>/`) in the package, forecast and score trees; a manifest's date is `reference_date`;
+  `reforecasts.json` has `reference_dates[]` per set and `n_reference_dates` per model; the CLI takes
+  `challenge reforecast get ID --reference-date DATE`; R arguments and result columns are
+  `reference_date(s)` (`build_reforecast()`, `refresh_reforecast_files()`, `reforecast_url()`,
+  `reforecast_split()`, `reforecast_get()`). `--origin` and Python's `reforecast.origins()` still
+  work. **A challenge with published reforecasts must move them** once, right after upgrading (a
+  one-off script renames the folders and rewrites the manifests; see the VERA repository's
+  `migrate-reforecast-paths.R`).
 - **Reforecasts on the dashboard pages.** The Participate page has an optional step for a challenge with
   reforecast sets (what they are, the commands, the rules: `reforecasts/<id>/`, a `reforecast_id` column,
   train on an origin's files only), and the Reforecasts page opens with "About reforecasts": a test bed before
