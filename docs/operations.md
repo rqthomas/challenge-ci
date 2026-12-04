@@ -771,9 +771,11 @@ reforecasts of the set named by the next folder, never real time, even when the 
 repository root; a real-time file carrying a `reforecast_id` column is refused. A reforecast must have a
 `reforecast_id` column naming its set in every row (both routes), matching the folder. It keeps the
 rows whose reference date is one of the set's and whose variable, duration and site are the set's, up to its
-horizon, and is scored on the spot against the eval files (`store_reforecast()`): one forecast file and
-one scores file per model, reference date and submission, in `<forecasts_bucket>-reforecast/` and
-`<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest submission for
+horizon, and is scored on the spot against the eval files (`store_reforecast()`): one forecast file, one
+summaries file (mean, median, sd and interval ends of every row, as real time's) and one scores file (the
+rows with an observation) per model, reference date and submission, in `<forecasts_bucket>-reforecast/`,
+`<summaries_bucket>-reforecast/` (`<forecasts_bucket>-reforecast-summaries/` when the summaries are in the
+forecasts bucket, as by default) and `<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest submission for
 each reference date, and every one is kept. Reforecasts are not first-version-wins and use no units record. The
 submission results have `stream: reforecast`.
 

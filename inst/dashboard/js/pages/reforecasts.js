@@ -52,6 +52,7 @@ function setCards(set, board, variable, pickVariable) {
   const shown = view(board, variable);
   const models = shown.models || [];
   const files = Object.entries(set.files || {});
+  const results = Object.entries(set.results || {});
   const first = set.reference_dates[0];
   const last = set.reference_dates[set.reference_dates.length - 1];
   const about = h('div', { class: 'card' },
@@ -62,7 +63,9 @@ function setCards(set, board, variable, pickVariable) {
       `Skill is against ${(board && board.reference) || set.references[0]} run on the same data.`),
     h('div', { class: 'small' }, 'Files of each reference date: ',
       files.map(([kind, url], i) => [i ? ', ' : '', h('a', { href: safeUrl(url) }, kind)]),
-      '. Or: ', h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`)));
+      '. Or: ', h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`)),
+    results.length ? h('div', { class: 'small' }, 'Submitted reforecasts (by model, then reference date): ',
+      results.map(([kind, url], i) => [i ? ', ' : '', h('a', { href: safeUrl(url) }, kind)])) : null);
   const choices = ((board && board.variables) || []).map((v) => ({ value: v.variable, label: v.variable }));
   if (choices.length > 1) choices.push({ value: 'all', label: 'All variables' });
   const leaderboard = h('div', { class: 'card flush' },

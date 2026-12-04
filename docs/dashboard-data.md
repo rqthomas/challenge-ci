@@ -218,6 +218,7 @@ reforecasts.json   schema, updated,
                    sets[] {id, title, group, variables[], sites[], horizon, as_of, reference_dates[],
                            references[], events[{name, dates[]}],
                            files {train, eval, weather_forecast, weather_history, manifest},
+                           results {forecasts, summaries, scores},
                            n_models}
 reforecast/<id>.json
                    schema, id, title, updated, reference,
@@ -230,6 +231,8 @@ reforecast/<id>.json
 ```
 
 - `files` are folder addresses: each kind is a dataset partitioned by `reference_date`.
+- `results` are folder addresses of what models submitted: each a dataset partitioned by `model_id`,
+  then `reference_date`, one file per submission.
 - `models` are each model's latest submission for each reference date, complete entries (`coverage` 1) first,
   then by `crps`. `variables` has the same leaderboard for each of the set's variables (coverage and scores
   against that variable's cells only, so a model of one variable ranks fully on it); the top-level

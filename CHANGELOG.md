@@ -10,6 +10,14 @@ says exactly what to change.
 
 ## Unreleased
 
+- **Reforecast summaries.** Each reforecast submission now also gets a summaries file (mean, median,
+  sd and interval ends of every row, as real time's `summarize_submission()`), beside its forecast
+  and scores files, in `<summaries_bucket>-reforecast/`, or `<forecasts_bucket>-reforecast-summaries/`
+  when the summaries are in the forecasts bucket (the default), so they never land on the forecast
+  files. The scores files keep only rows with an observation; the summaries have every row.
+  `reforecasts.json` lists the three folders as `results {forecasts, summaries, scores}` and the
+  Reforecasts page links them. Earlier submissions have none until summarised once (the VERA
+  repository's `migrate-reforecast-paths.R` does it after the move).
 - **Reforecasts say "reference date", not "origin"**, as the config (`reference_dates`) and the
   forecasts (`reference_datetime`) do. The published folders are `reference_date=<date>/` (were
   `origin=<date>/`) in the package, forecast and score trees; a manifest's date is `reference_date`;

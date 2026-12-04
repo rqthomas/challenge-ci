@@ -17,7 +17,11 @@
 #
 #   <forecasts_bucket>-reforecast/project_id=<p>/reforecast_id=<id>/model_id=<m>/reference_date=<d>/
 #     <t>.parquet
-#   <scores_bucket>-reforecast/   (the same layout)
+#   <summaries_bucket>-reforecast/   (the same layout: the mean, median, sd and intervals of
+#                                     every forecast row, as real time's summaries;
+#                                     <forecasts_bucket>-reforecast-summaries/ when the two
+#                                     buckets are the same, as by default)
+#   <scores_bucket>-reforecast/      (the same layout; the rows with an observation)
 #
 # one file per submission of one reference date, <t> its publication time. Nothing is replaced: the
 # summary takes each model's latest file for each reference date.
@@ -234,6 +238,15 @@ reforecast_buckets <- function(cfg) {
   tree <- function(key) paste0(sub("/+$", "", config_get(cfg, key)), "-reforecast")
   cfg$reforecast_targets_bucket <- tree("targets_bucket")
   cfg$reforecast_forecasts_bucket <- tree("forecasts_bucket")
+  # Real time keeps summaries in a folder of their own, often in the forecasts bucket; here a
+  # tree of their own, so they never land on the forecast files.
+  same <- identical(sub("/+$", "", config_get(cfg, "summaries_bucket")),
+                    sub("/+$", "", config_get(cfg, "forecasts_bucket")))
+  cfg$reforecast_summaries_bucket <- if (same) {
+    paste0(tree("forecasts_bucket"), "-summaries")
+  } else {
+    tree("summaries_bucket")
+  }
   cfg$reforecast_scores_bucket <- tree("scores_bucket")
   cfg
 }
@@ -262,7 +275,8 @@ reforecast_url <- function(cfg, id, kind, reference_date = NULL, scheme = "https
   bucket_uri(cfg, "reforecast_targets_bucket", parts, scheme = scheme)
 }
 
-# The folder of one model's forecasts or scores for a reference date (kind "forecasts" or "scores").
+# The folder of one model's forecasts, summaries or scores for a reference date (kind "forecasts",
+# "summaries" or "scores").
 reforecast_results_uri <- function(cfg, id, kind, model_id = NULL, reference_date = NULL,
                                    scheme = "remote") {
   cfg <- reforecast_buckets(cfg)
@@ -765,9 +779,11 @@ read_reforecast_eval <- function(cfg, id, reference_date) {
 
 #' Store and score one reforecast submission
 #'
-#' Writes the forecast rows of each reference date to the forecasts tree and their scores on the
-#' reference date's eval file to the scores tree, one file per model, reference date and publication
-#' time. Scoring uses [score_rows()], as real time does; rows with no observation are kept unscored.
+#' Writes the forecast rows of each reference date to the forecasts tree, their summaries (mean,
+#' median, sd and interval ends of every row, as real time's) to the summaries tree and their scores
+#' on the reference date's eval file to the scores tree, one file per model, reference date and
+#' publication time. Scoring uses [score_rows()], as real time does; only rows with an observation
+#' are in the scores (the forecasts and summaries files have them all).
 #'
 #' @inheritParams config_get
 #' @param set A set from [reforecast_sets()].
@@ -791,6 +807,8 @@ store_reforecast <- function(cfg, set, forecast, eval = NULL, pub_datetime = Sys
     observations <- eval %||% read_reforecast_eval(cfg, set$id, o)
     folder <- function(kind) reforecast_results_uri(cfg, set$id, kind, model, o)
     write_store_parquet(rows, paste0(folder("forecasts"), "/", stamp, ".parquet"))
+    write_store_parquet(reforecast_summaries(rows),
+                        paste0(folder("summaries"), "/", stamp, ".parquet"))
     if (is.null(observations) || nrow(observations) == 0) next
     observations <- with_position_columns(observations, cfg)
     observations$project_id <- cfg$project_id
@@ -805,6 +823,13 @@ store_reforecast <- function(cfg, set, forecast, eval = NULL, pub_datetime = Sys
     scored <- scored + nrow(scores)
   }
   invisible(scored)
+}
+
+# The summaries of a reforecast's rows, as real time's (summarize_submission()); the reference date
+# is the folder, so not a column.
+reforecast_summaries <- function(rows) {
+  out <- summarize_submission(rows)
+  out[setdiff(names(out), "reference_date")]
 }
 
 #' The reforecast set a submissions-bucket key belongs to
@@ -1138,11 +1163,16 @@ reforecast_index_json <- function(cfg, staged, now) {
     files <- lapply(rlang::set_names(c(reforecast_kinds, "manifest")), function(k) {
       paste0(reforecast_url(cfg, set$id, k), "/")
     })
+    # The submitted forecasts, their summaries and scores: partitioned by model_id, then
+    # reference_date, one file per submission.
+    results <- lapply(rlang::set_names(c("forecasts", "summaries", "scores")), function(k) {
+      paste0(reforecast_results_uri(cfg, set$id, k, scheme = "https"), "/")
+    })
     purrr::compact(list(
       id = set$id, title = set$title, group = set$group, variables = as.list(set$variables),
       sites = if (!is.null(set$sites)) as.list(set$sites), horizon = set$horizon,
       as_of = set$as_of, reference_dates = as.list(format(set$reference_dates)),
-      references = as.list(set$references), events = events, files = files,
+      references = as.list(set$references), events = events, files = files, results = results,
       positions = if (!is.null(set$positions)) lapply(set$positions, purrr::compact),
       n_models = if (!is.null(s$scores)) length(unique(s$scores$model_id)) else 0L
     ))
