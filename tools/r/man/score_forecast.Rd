@@ -32,5 +32,6 @@ Runs \verb{challenge score}: each forecast row with an observation gets its CRPS
 the same formulas as the challenge's scoring (the numbers match the leaderboard's). A summary by
 variable and model is printed, with skill against \code{reference} (a model's \code{model_id}; give its
 forecast file as well) when you name one. The families \code{sample}/\code{ensemble}, \code{normal},
-\code{lognormal}, \code{uniform}, \code{logistic}, \code{exponential} and \code{bernoulli} are supported.
+\code{lognormal}, \code{uniform}, \code{logistic}, \code{exponential}, \code{bernoulli} and \code{quantile} (the CRPS
+approximated from the levels; no log score) are supported.
 }

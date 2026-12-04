@@ -6,7 +6,10 @@ A forecast is a .csv, .csv.gz or .parquet file (parquet needs pyarrow, the [parq
 
 Checks the things a challenge rejects a file for: the columns it needs, one model, dates
 after each reference date, missing predictions, one family, the parameters of the family
-and duplicate rows. For each challenge it also checks the challenge's position columns (z/z_ref,
+and duplicate rows. A quantile forecast (family quantile, the level in parameter) needs levels
+that are numbers in (0, 1), each given once per forecast, values that do not decrease as the
+level increases, and, for each challenge, its fewest levels (`submissions: quantiles:
+min_levels`, default 9) and its required levels (`required_levels`, default 0.5). For each challenge it also checks the challenge's position columns (z/z_ref,
 lat/lon, x/y or i/j: types, ranges, pairs given together), the columns it refuses, and its limit
 on rows per file. The file name does not matter: a challenge identifies a forecast by its
 model_id and reference_datetime columns.
@@ -37,6 +40,10 @@ NEED = ["model_id", "reference_datetime", "datetime", "duration", "site_id", "va
 # The engine's default for submissions$max_rows (rows per file).
 DEFAULT_MAX_ROWS = 5_000_000
 
+# The engine's defaults for submissions$quantiles.
+DEFAULT_MIN_QUANTILE_LEVELS = 9
+DEFAULT_REQUIRED_QUANTILE_LEVELS = (0.5,)
+
 # The file types a challenge reads as forecasts (the engine's is_submission_file()).
 FORECAST_FILE = re.compile(r"\.(csv|csv\.gz|parquet)$")
 
@@ -57,6 +64,64 @@ def read_forecast(path, columns=None):
 def utc(column):
     """Dates and date-times as UTC; a value without a time zone is taken to be UTC."""
     return pd.to_datetime(column, utc=True)
+
+
+def _forecasts(d):
+    """One row per quantile forecast (reference date, site, position, datetime, variable and
+    duration): its levels, in order, and whether its values cross. None if a level is invalid."""
+    levels = pd.to_numeric(d["parameter"].astype(str), errors="coerce").round(10)
+    keys = [c for c in ["project_id", "reference_datetime", "site_id",
+                        *[c for c in builtin_rules() if c in d.columns],
+                        "datetime", "variable", "duration"] if c in d.columns]
+    frame = d[keys].copy()
+    frame["level"] = levels
+    frame["prediction"] = pd.to_numeric(d["prediction"], errors="coerce")
+    frame = frame.sort_values("level", kind="stable")
+    return frame.groupby(keys, dropna=False, sort=False).agg(
+        n=("level", "size"), distinct=("level", "nunique"), levels=("level", lambda x: set(x)),
+        crossing=("prediction", lambda x: bool((x.diff() < 0).any()))).reset_index()
+
+
+def _count(n):
+    return f"{n:,} forecast" + ("" if n == 1 else "s")
+
+
+def quantile_problems(d, config=None):
+    """Problems with a quantile forecast, as the engine's quantile_problems(). Without `config`
+    only the rules every challenge applies; with it, also the challenge's fewest and required
+    levels (its `submissions: quantiles`, or the engine's defaults)."""
+    levels = pd.to_numeric(d["parameter"].astype(str), errors="coerce")
+    bad = levels.isna() | (levels <= 0) | (levels >= 1)
+    if config is None and bad.any():
+        examples = ", ".join(f"'{x}'" for x in d.loc[bad, "parameter"].astype(str).unique()[:3])
+        return ["quantile levels (the parameter column) must be numbers between 0 and 1, not 0 "
+                f"or 1; found {examples}"]
+    if bad.any():
+        return []          # reported once, without config
+    forecasts = _forecasts(d)
+    problems = []
+    if config is None:
+        repeated = int((forecasts["distinct"] < forecasts["n"]).sum())
+        if repeated:
+            problems.append(f"a quantile level given more than once, in {_count(repeated)}")
+        crossing = int(forecasts["crossing"].sum())
+        if crossing:
+            problems.append("values that decrease as the quantile level increases, in "
+                            f"{_count(crossing)}")
+        return problems
+    rules = (config.get("submissions") or {}).get("quantiles") or {}
+    min_levels = int(rules.get("min_levels", DEFAULT_MIN_QUANTILE_LEVELS))
+    required = rules.get("required_levels", DEFAULT_REQUIRED_QUANTILE_LEVELS)
+    required = [round(float(x), 10) for x in (required if isinstance(required, (list, tuple)) else [required])]
+    few = int((forecasts["n"] < min_levels).sum())
+    if few:
+        problems.append(f"fewer than {min_levels} quantile levels (the fewest this challenge "
+                        f"accepts), in {_count(few)}")
+    missing = int(forecasts["levels"].map(lambda have: not set(required) <= have).sum())
+    if missing:
+        problems.append(f"the required quantile level(s) {', '.join(f'{x:g}' for x in required)} "
+                        f"missing, in {_count(missing)}")
+    return problems
 
 
 def check(path):
@@ -82,6 +147,8 @@ def check(path):
     elif d["family"].iloc[0] in ("ensemble", "sample"):
         if d["parameter"].nunique() > 500:
             problems.append("more than 500 ensemble members")
+    elif d["family"].iloc[0] == "quantile":
+        problems += quantile_problems(d)
     # A row is also identified by its position (z, lat, ...), when the file has one.
     positions = [c for c in builtin_rules() if c in d.columns]
     keys = ["reference_datetime", "site_id", *positions, "datetime", "variable", "duration",
@@ -178,6 +245,8 @@ def main(argv=None):
         for note in notes:
             print(f"  note: {note}")
         problems += [f"{project_id}: {e}" for e in errors]
+        if d["family"].nunique() == 1 and d["family"].iloc[0] == "quantile":
+            problems += [f"{project_id}: {e}" for e in quantile_problems(d, config)]
         max_rows = (config.get("submissions") or {}).get("max_rows", DEFAULT_MAX_ROWS)
         if len(d) > max_rows:
             problems.append(f"{project_id}: the file has {len(d):,} rows; the challenge reads at "

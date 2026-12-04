@@ -567,6 +567,14 @@ flush_state <- function(cfg, state) {
     write_manifest(cfg, state$record)
     state$pending <- 0L
   }
+  # The outcomes so far, published with each batch (after the record), not only at the end: a run
+  # that is cancelled or times out must not leave processed files with no result, since
+  # submitters (and their "already submitted?" checks) read them. Publishing the same outcome
+  # again at the end adds nothing (write_submission_results() keeps one of each).
+  if (length(state$results) > 0) {
+    write_submission_results(cfg, dplyr::bind_rows(state$results))
+    state$results <- list()
+  }
   if (length(state$delete_queue) > 0 && is.function(state$remove)) {
     for (key in state$delete_queue) {
       state$n_removed <- state$n_removed + state$remove(key)
@@ -622,11 +630,25 @@ handle_submission <- function(cfg, state, key, source, sha, model_id, fetch, con
     model_id <- result$model_id
     results_name <- model_id
   }
-  results_row(key, model_id, source, sha, result$status, result$reason, warnings,
-              results_name = results_name, file = file,
-              rows_kept = result$rows_kept %||% NA_integer_,
-              rows_dropped = result$rows_dropped %||% NA_integer_,
-              stream = context$stream %||% "realtime")
+  row <- results_row(key, model_id, source, sha, result$status, result$reason, warnings,
+                     results_name = results_name, file = file,
+                     rows_kept = result$rows_kept %||% NA_integer_,
+                     rows_dropped = result$rows_dropped %||% NA_integer_,
+                     stream = context$stream %||% "realtime")
+  state$results[[length(state$results) + 1]] <- row
+  row
+}
+
+# Whether the run has used its time budget (`submissions$time_budget_minutes`): no new file is
+# started after that. Files not started stay for the next run (in the bucket, or as new files of
+# a repository not recorded as read).
+out_of_time <- function(state) {
+  !is.null(state$deadline) && Sys.time() >= state$deadline
+}
+
+log_out_of_time <- function(state, left) {
+  log_step("Time budget of {state$budget_minutes} minutes used: {left} file{?s} left for ",
+           "the next run.")
 }
 
 # The stage ----------------------------------------------------------------------
@@ -686,6 +708,9 @@ run_submissions <- function(cfg) {
   state$work_dir <- tempfile("submissions")
   state$time_stamp <- format(Sys.time(), "%Y%m%d%H%M%S")
   state$pending <- 0L
+  state$results <- list()
+  state$budget_minutes <- config_get(cfg, "submissions", "time_budget_minutes", default = 45)
+  state$deadline <- Sys.time() + state$budget_minutes * 60
   state$delete_queue <- character()
   state$remove <- NULL
   state$n_removed <- 0L
@@ -828,7 +853,12 @@ process_bucket_submissions <- function(cfg, state) {
                              "skipped", skipped$reason)
   }
   todo <- ownership[ownership$action == "process", ]
+  handled <- 0L
   for (i in seq_len(nrow(todo))) {
+    if (out_of_time(state)) {
+      log_out_of_time(state, nrow(todo) - i + 1)
+      break
+    }
     key <- todo$key[i]
     # A key under reforecasts/<id>/ is a reforecast of that set (never real time, never in the
     # old format); see reforecast_key().
@@ -846,9 +876,11 @@ process_bucket_submissions <- function(cfg, state) {
       fetch = function(local) remote_download(public_key(key), local),
       context = context, record_sha = has_etag, delete_after = delete, note = todo$note[i]
     )
+    handled <- handled + 1L
   }
   flush_state(cfg, state)
-  log_step("Bucket: {nrow(todo)} new file{?s}; {state$n_removed} deleted from the bucket.")
+  log_step("Bucket: {handled} of {nrow(todo)} new file{?s} handled; {state$n_removed} deleted ",
+           "from the bucket.")
   dplyr::bind_rows(rows)
 }
 
@@ -869,7 +901,14 @@ process_repo_submissions <- function(cfg, state) {
 
   log_step("Repositories: {length(registry$entries)} to read, {nrow(todo)} new file{?s}.")
   rows <- list()
+  incomplete <- listing$incomplete
   for (i in seq_len(nrow(todo))) {
+    if (out_of_time(state)) {
+      log_out_of_time(state, nrow(todo) - i + 1)
+      # Their repositories are not recorded as read, so the next run lists these files again.
+      incomplete <- union(incomplete, unique(todo$repo[i:nrow(todo)]))
+      break
+    }
     repo <- todo$repo[i]
     handle <- registry$entries[[repo]]$handle
     sha <- todo$sha[i]
@@ -903,7 +942,7 @@ process_repo_submissions <- function(cfg, state) {
   }
   flush_state(cfg, state)
   rows <- dplyr::bind_rows(rows)
-  update_repo_state(cfg, registry, listing$incomplete, rows)
+  update_repo_state(cfg, registry, incomplete, rows)
   rows
 }
 

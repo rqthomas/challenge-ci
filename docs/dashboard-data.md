@@ -225,9 +225,10 @@ reforecast/<id>.json
                    models[] {model_id, reference, n_reference_dates, coverage, crps, crps_interval[2], logs,
                              skill, skill_interval[2], last_submitted,
                              h {h[], crps[], skill[]},
-                             realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag}},
+                             realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag, status, basis}},
                    events[] {event, model_id, crps, skill},
-                   variables[] {variable, models[] (as above), events[]}
+                   periods[] {period, months[], models[] (as above, without realtime)},
+                   variables[] {variable, models[] (as above), events[], periods[]}
 ```
 
 - `files` are folder addresses: each kind is a dataset partitioned by `reference_date`.
@@ -238,8 +239,18 @@ reforecast/<id>.json
   against that variable's cells only, so a model of one variable ranks fully on it); the top-level
   `models` and `events` are over all of the set's variables together. The page shows a variable's
   leaderboard, the first by default, with "All variables" as a choice. Intervals are 95% bootstrap intervals over reference dates.
+- `periods` are the same leaderboard on the reference dates in one three-month block of the year
+  (`Dec–Feb`, `Mar–May`, `Jun–Aug`, `Sep–Nov`, named by month so they read the same in either
+  hemisphere), present when the set's reference dates fall in more than one block. The page's
+  "Reference dates" filter, the counterpart of the real-time leaderboard's window; the real-time
+  comparison stays on the whole set.
 - `realtime` is present for a model that also forecasts in real time; `flag` is `true` when its
-  real-time skill is below `reforecast_interval`, absent while it has too few real-time dates.
+  real-time skill is below `reforecast_interval`, absent when there is no verdict. `status` says which:
+  `compared`, `few_dates` (too few real-time dates yet) or `reforecast_after_live` (every reforecast of
+  the model was submitted after its first real-time forecast, so none is compared; `reforecast_skill`
+  is then absent). `basis` is which reforecast was compared: `before_live` (each reference date's latest
+  submission before the model's first real-time forecast) or `first_submission` (each date's first: the
+  model was forecasting in real time before the set was published).
 
 ### `task.json`, `forecast.schema.json`, `croissant.json` and `llms.txt`
 
@@ -248,7 +259,8 @@ they say what the pages say. They are for machines: a modelling pipeline or an A
 take part from these files and the tools alone.
 
 - `task.json` (`kind: "forecasting-challenge-task"`): the challenge; the `forecast` format (required
-  columns, file types, families with the `parameter` names each takes, the 500 member and rows-per-file
+  columns, file types, families with the `parameter` names each takes, the quantile rules (`quantiles`: fewest
+  and required levels, how a quantile forecast is scored and summarised), the 500 member and rows-per-file
   limits, the deadline from `settle_days`, the submission routes, the example repository, the schema's
   address); the `variables` (duration, `max_horizon_days`, skill baseline, leaderboard windows); the `sites`;
   the `data` addresses (each group's targets as parquet and CSV, and its regular grid and dated snapshots

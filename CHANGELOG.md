@@ -10,6 +10,53 @@ says exactly what to change.
 
 ## Unreleased
 
+- **A submissions run that is cancelled no longer loses its results, and a large burst no longer
+  hits the job's time limit.** Submission results were published only when a run finished; a run
+  stopped at GitHub's 60-minute limit (VERA, 1,267 reforecast files at once) had processed and
+  deleted about 1,090 files with no result published, so models that check their results to skip
+  work submitted them all again. Results are now published with each batch of the record (every 25
+  files), and a run takes no new file after `submissions$time_budget_minutes` (new key, default 45):
+  it ends cleanly and the next run goes on (bucket files stay; a repository with files left is not
+  recorded as read). A challenge with reforecast sets should raise `submissions$results_max_rows`
+  (default 200): a set is hundreds of files per model.
+- **The reforecast leaderboard has the real-time leaderboard's options.** Filters for variable,
+  reference dates (all, or one three-month block of the year: the counterpart of the real-time window;
+  `periods` in `reforecast/<id>.json`), horizon (the challenge's `horizons`, at that lead time only),
+  show (all models, participants, baselines) and "my model" (shared with the real-time page). The
+  table is the real-time one: rank, type, a skill bar against the reference with its interval, CRPS,
+  coverage, reference dates, skill by horizon (a sparkline, where real time has its trend), real time
+  and last submitted. Ranking is the real-time rule: by skill on the cells shared with the reference,
+  for models with at least `min_forecasts` reference dates (it was complete coverage first, which on
+  VERA left all but one model unranked); coverage is a column.
+- **Reforecasts page: "not forecasting in real time" only when true.** A model whose reforecasts were
+  all submitted after its first real-time forecast had no row in `reforecast_flags()` and was shown
+  as not forecasting in real time. It now has one with its real-time skill and
+  `status: reforecast_after_live` ("its reforecasts were made after it went live, so not compared");
+  the others have `compared` or `few_dates`. `status` is in `reforecast/<id>.json`.
+- **A model live before a reforecast set was published is compared on its first reforecasts.** The
+  check counted only reforecasts submitted before a model's first real-time forecast, so a model that
+  was already live when a set came out (every VERA model for `vera-water-2024-v1`) could never be
+  compared. For such a model each reference date's first submission now counts (a later resubmission,
+  which could be tuned to the scores it had seen, does not). The set's publication time is when its
+  reference baselines were first scored. `basis` (`before_live` or `first_submission`) is in
+  `reforecast/<id>.json` and the page's tooltip.
+- **Reforecasts page: working file links.** "Files of each reference date" linked to folder addresses,
+  which an object store answers with an XML error (`NoSuchKey`). It now has a reference-date menu and
+  links to that date's files (`<kind>/reference_date=<d>/part-0.parquet`, `manifest/reference_date=<d>.json`);
+  the submitted forecasts, summaries and scores are shown as folder addresses to open as datasets.
+- **Quantile forecasts** (`family: quantile`): one row per quantile level, the level (a number in (0, 1))
+  in `parameter`. Scored and summarised by score4cast (needs a score4cast with `crps_quantile()`; until the
+  image has one, quantile files are `invalid` with the reason "cannot score quantile forecasts yet"). The
+  CRPS is approximated from the levels (twice the pinball loss at each level, weighted by its share of
+  [0, 1]; Laio and Tamea 2007, Gneiting and Ranjan 2011); there is no log score. The summaries come from
+  the quantile function, linear between levels with normal tails. A file is `invalid` when a level is not
+  a number in (0, 1), a forecast repeats a level, has fewer than `submissions$quantiles$min_levels`
+  (default 9) levels or lacks one of `submissions$quantiles$required_levels` (default `[0.5]`), or its
+  values decrease as the level increases (`quantile_problems()`). Rows with `family = quantile` in the
+  scores are the ones with an approximated CRPS; the leaderboard ranks them with the others, with an
+  empty log score. `challenge check-forecast` applies the same rules, `challenge score` the same CRPS
+  (shared cases in `tools/fixtures/score_cases.yaml`), and `task.json`, the forecast schema and the
+  How-to-forecast page describe the family.
 - **Reforecast summaries.** Each reforecast submission now also gets a summaries file (mean, median,
   sd and interval ends of every row, as real time's `summarize_submission()`), beside its forecast
   and scores files, in `<summaries_bucket>-reforecast/`, or `<forecasts_bucket>-reforecast-summaries/`

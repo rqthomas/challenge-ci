@@ -209,7 +209,8 @@ challenge read-results scores --variable V --model-id M --out scores.parquet   #
 with the formulas the `score` stage uses, so a participant, or a model's training loop, gets the leaderboard's
 numbers before submitting: rows beyond the maximum horizon are dropped as at intake, and `--reference MODEL_ID`
 adds skill against that model's forecast (given in the files too). The Python scorer is pure NumPy and covers the
-families `sample`/`ensemble`, `normal`, `lognormal`, `uniform`, `logistic`, `exponential` and `bernoulli`; gamma
+families `sample`/`ensemble`, `normal`, `lognormal`, `uniform`, `logistic`, `exponential`, `bernoulli` and
+`quantile` (the CRPS approximated from the levels as `score4cast::crps_quantile()` does; no log score); gamma
 and poisson need the R function. `tools/fixtures/score_cases.yaml` holds the cases (computed with score4cast) that
 the engine's and the Python tests check to 1e-9; against the real NEON store the Python scorer reproduced
 465 published `climatology` scores (a `normal` forecast) and 30 `persistenceRW` scores (an ensemble, so the
@@ -790,9 +791,12 @@ share of the cells the reference models scored that a model scored), mean CRPS a
 and then across reference dates, skill against the first reference on the cells both scored, bootstrap intervals
 over reference dates, by horizon and by event. **The flag** (`reforecast_flags()`): for a model also forecasting
 in real time, the reforecast that counts is its latest submission for each reference date made *before its first
-real-time forecast*; its real-time skill against the same reference, in the months of the year of the
-reference dates, at the set's horizons, is compared with the reforecast skill's interval once it has 30
-real-time reference dates.
+real-time forecast*, or, for a model already forecasting in real time when the set was published (its
+reference baselines first scored), its *first* submission for each reference date; its real-time skill
+against the same reference, in the months of the year of the reference dates, at the set's horizons, is
+compared with the reforecast skill's interval once it has 30 real-time reference dates. A model whose
+reforecasts all came after it went live, for a set published before that, is not compared
+(`status: reforecast_after_live`); its real-time skill is still shown.
 
 **Real-time lateness.** Set `submissions$max_late_days` so that a back-dated forecast pushed to the
 real-time folder is dropped (and pointed at `reforecasts/`) instead of being scored as real time.

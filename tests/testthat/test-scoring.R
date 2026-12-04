@@ -60,6 +60,8 @@ test_that("score_rows() gives the scores the tools' shared cases expect", {
   shared <- test_path("..", "..", "tools", "fixtures", "score_cases.yaml")
   skip_if_not(file.exists(shared), "tools/ is not in the built package")
   for (case in yaml::read_yaml(shared)) {
+    # Quantile cases need a score4cast with the quantile family.
+    if (case$family == "quantile" && !score4cast_scores_quantiles()) next
     parameters <- unlist(case$parameters)
     joined <- tibble::tibble(
       project_id = "p", site_id = "AAAA", datetime = as.POSIXct("2024-03-02", tz = "UTC"),
@@ -70,7 +72,7 @@ test_that("score_rows() gives the scores the tools' shared cases expect", {
     )
     scored <- score_rows(joined)
     expect_equal(unname(scored$crps), case$crps, tolerance = 1e-9, info = case$name)
-    expect_equal(unname(scored$logs), case$logs, tolerance = 1e-9, info = case$name)
+    expect_equal(unname(scored$logs), case$logs %||% NA_real_, tolerance = 1e-9, info = case$name)
   }
 })
 

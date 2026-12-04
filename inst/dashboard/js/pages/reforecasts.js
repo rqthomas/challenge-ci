@@ -5,8 +5,9 @@
 
 import { h, mount, safeUrl } from '../dom.js';
 import * as data from '../data.js';
-import { boot, chips, empty } from '../common.js';
-import { readState, writeState } from '../state.js';
+import { boot, chips, empty, typePill } from '../common.js';
+import { readState, writeState, remembered } from '../state.js';
+import { sparkline } from '../chart.js';
 import { skill, num, integer } from '../fmt.js';
 
 const pct = (x) => (x === null || x === undefined ? '–' : `${Math.round(x * 100)}%`);
@@ -16,22 +17,18 @@ function realtimeCell(m) {
   const r = m.realtime;
   if (!r) return h('span', { class: 'muted' }, 'not forecasting in real time');
   const text = `${skill(r.skill)} real time (${integer(r.dates)} dates)`;
+  const basis = r.basis === 'first_submission'
+    ? ' Compared with its first reforecast of each date (it was forecasting in real time before the set was published).'
+    : '';
   if (r.flag === true) {
-    return h('span', { class: 'pill pill-warn', title: `Below its reforecast skill (${interval(r.reforecast_interval, skill)})` }, `Flag: ${text}`);
+    return h('span', { class: 'pill pill-warn', title: `Below its reforecast skill (${interval(r.reforecast_interval, skill)}).${basis}` }, `Flag: ${text}`);
   }
-  if (r.flag === false) return h('span', { class: 'pill pill-ok' }, text);
+  if (r.flag === false) return h('span', { class: 'pill pill-ok', title: `Within or above its reforecast skill (${interval(r.reforecast_interval, skill)}).${basis}` }, text);
+  if (r.status === 'reforecast_after_live') {
+    return h('span', { class: 'muted', title: 'Only reforecasts submitted before a model’s first real-time forecast are compared with it, so that they describe the model that then ran live.' },
+      `${text}; its reforecasts were made after it went live, so not compared`);
+  }
   return h('span', { class: 'muted' }, `${text}; too few dates to compare`);
-}
-
-function modelRow(m) {
-  return h('tr', null,
-    h('td', null, h('a', { href: `model.html#model=${encodeURIComponent(m.model_id)}` }, m.model_id),
-      m.reference ? h('span', { class: 'muted small' }, ' reference') : null),
-    h('td', null, pct(m.coverage)),
-    h('td', { title: interval(m.crps_interval, (x) => num(x, 3)) }, num(m.crps, 3)),
-    h('td', null, skill(m.skill), h('div', { class: 'small muted' }, interval(m.skill_interval, skill))),
-    h('td', null, m.reference ? '' : realtimeCell(m)),
-    h('td', { class: 'small' }, (m.last_submitted || '').slice(0, 10)));
 }
 
 function table(headers, rows) {
@@ -40,42 +37,170 @@ function table(headers, rows) {
     h('tbody', null, rows)));
 }
 
+// "1 day ahead", "7 days ahead", as on the real-time leaderboard.
+const horizonLabel = (d) => `${d} day${d === 1 ? '' : 's'} ahead`;
+
 // The leaderboard shown: one variable's (its coverage and scores are measured against that variable's
-// cells only, so a model of one variable ranks fully on it), or all of the set's variables together.
-function view(board, variable) {
+// cells only, so a model of one variable ranks fully on it) or all of the set's variables together,
+// over all reference dates or one block of the year (`periods`).
+function view(board, variable, period) {
   if (!board) return {};
-  if (variable === 'all') return board;
-  return (board.variables || []).find((v) => v.variable === variable) || {};
+  const shown = variable === 'all' ? board : (board.variables || []).find((v) => v.variable === variable) || {};
+  if (period === 'all') return shown;
+  const part = (shown.periods || []).find((p) => p.period === period);
+  return part ? { ...part, events: [], whole: shown } : shown;
 }
 
-function setCards(set, board, variable, pickVariable) {
-  const shown = view(board, variable);
-  const models = shown.models || [];
+// The rows of the table, ranked as the real-time leaderboard ranks: by skill against the reference on
+// the cells both scored (by mean CRPS when there is none), once a model has `minDates` reference dates
+// (the real-time page's minimum forecast days); the others are listed below, not ranked. Coverage is
+// shown, not ranked on: a model of some depths or sites only ranks on those. With a horizon, the
+// scores at that lead time.
+function rankRows(models, { horizon, exclude, minDates }) {
+  const rows = models.filter((m) => !exclude(m)).map((m) => {
+    if (horizon === null) return { m, skill: m.skill ?? null, crps: m.crps ?? null };
+    const i = (m.h?.h || []).indexOf(horizon);
+    return i < 0 ? null : { m, skill: m.h.skill[i] ?? null, crps: m.h.crps[i] ?? null };
+  }).filter(Boolean);
+  const bySkill = rows.some((r) => r.skill !== null);
+  const value = (r) => (bySkill ? r.skill : r.crps === null ? null : -r.crps);
+  const enough = (r) => (r.m.n_reference_dates ?? 0) >= minDates;
+  const ranked = rows.filter((r) => enough(r) && value(r) !== null).sort((a, b) => value(b) - value(a));
+  const rest = rows.filter((r) => !ranked.includes(r)).sort((a, b) => (b.m.n_reference_dates ?? 0) - (a.m.n_reference_dates ?? 0));
+  ranked.forEach((r, i) => { r.rank = i + 1; });
+  rest.forEach((r) => { r.rank = null; });
+  return { rows: [...ranked, ...rest], bySkill };
+}
+
+function leaderboardTable(shown, realtimeOf, ctx, state, reference) {
+  const { info } = ctx;
+  const isBaseline = (m) => Boolean(m.reference || info.get(m.model_id)?.baseline);
+  const exclude = (m) => (state.show === 'participants' && isBaseline(m)) || (state.show === 'baselines' && !isBaseline(m));
+  const minDates = ctx.minForecasts;
+  const { rows, bySkill } = rankRows(shown.models || [], { horizon: state.horizon, exclude, minDates });
+  if (rows.length === 0) {
+    return empty(state.horizon === null ? 'No models match this filter.'
+      : `No reforecasts were scored ${horizonLabel(state.horizon)} for this choice.`);
+  }
+  const best = Math.max(0.0001, ...rows.map((r) => (bySkill ? r.skill ?? 0 : 0)));
+  const worstCrps = Math.max(0.0001, ...rows.map((r) => r.crps ?? 0));
+  const mine = state.mine.trim();
+  const body = rows.map((r) => {
+    const m = r.m;
+    const about = info.get(m.model_id) || {};
+    const width = bySkill ? Math.max(0, (r.skill ?? 0) / best) : 1 - (r.crps ?? worstCrps) / worstCrps + 0.05;
+    const whole = state.horizon === null;
+    return h('tr', { class: mine && m.model_id === mine ? 'is-mine' : null },
+      h('td', { class: 'num muted' }, r.rank ?? '–'),
+      h('td', null,
+        h('a', { href: `model.html#model=${encodeURIComponent(m.model_id)}` }, m.model_id),
+        mine && m.model_id === mine ? h('span', { class: 'pill', style: 'margin-left:8px' }, 'you') : null,
+        m.reference ? h('span', { class: 'muted small' }, ' reference') : null,
+        about.long_name && about.long_name !== m.model_id ? h('div', { class: 'small muted' }, about.long_name) : null),
+      h('td', null, typePill(about.model_type, isBaseline(m))),
+      h('td', { style: 'min-width:200px' },
+        h('div', { style: 'display:flex;align-items:center;gap:10px' },
+          h('span', { class: 'bar', style: 'flex:1 1 auto' }, h('span', { style: `width:${Math.round(Math.min(1, width) * 100)}%` })),
+          h('strong', { class: 'num', style: 'width:52px;text-align:right' }, bySkill ? skill(r.skill) : num(r.crps, 3))),
+        whole && bySkill ? h('div', { class: 'small muted' }, interval(m.skill_interval, skill)) : null),
+      h('td', { class: 'num', title: whole ? interval(m.crps_interval, (x) => num(x, 3)) : '' }, num(r.crps, 3)),
+      h('td', { class: 'num', title: 'Share of the cells (reference date, site, depth, day) the reference models scored that this model scored' }, pct(m.coverage)),
+      h('td', { class: 'num muted' }, r.rank === null ? `${integer(m.n_reference_dates)} (not ranked)` : integer(m.n_reference_dates)),
+      h('td', { class: 'num' }, (m.h?.skill || []).length > 1
+        ? sparkline(bySkill ? m.h.skill : m.h.crps, { label: `${bySkill ? 'Skill' : 'CRPS'} by horizon, 1 to ${m.h.h[m.h.h.length - 1]} days ahead` })
+        : h('span', { class: 'muted' }, '–')),
+      h('td', null, m.reference ? '' : realtimeCell({ realtime: realtimeOf(m.model_id) })),
+      h('td', { class: 'small' }, (m.last_submitted || '').slice(0, 10)));
+  });
+  const ranked = rows.filter((r) => r.rank !== null).length;
+  return h('div', { class: 'table-wrap' },
+    h('table', { class: 'hub-table' },
+      h('thead', null, h('tr', null,
+        h('th', { class: 'num' }, '#'), h('th', null, 'Model'), h('th', null, 'Type'),
+        h('th', null, bySkill ? `Skill vs ${reference}` : 'Mean CRPS'),
+        h('th', { class: 'num' }, 'CRPS'), h('th', { class: 'num' }, 'Coverage'),
+        h('th', { class: 'num' }, 'Reference dates'), h('th', { class: 'num' }, 'By horizon'),
+        h('th', null, 'Real time'), h('th', null, 'Last submitted'))),
+      h('tbody', null, body)),
+    h('div', { class: 'table-foot' },
+      h('span', null, `${ranked} ranked, ${rows.length - ranked} not yet ranked (fewer than ${minDates} reference dates)`)));
+}
+
+// The files of one reference date, chosen from the set's: links to the files themselves (a folder
+// address is not an object in the store, so a browser gets an error page for it).
+function fileUrl(kind, folder, date) {
+  return kind === 'manifest' ? `${folder}reference_date=${date}.json`
+    : `${folder}reference_date=${date}/part-0.parquet`;
+}
+
+function packageFiles(set, files, first) {
+  const links = h('span');
+  const show = (date) => {
+    links.replaceChildren(...files.map(([kind, folder], i) =>
+      [i ? ', ' : '', h('a', { href: safeUrl(fileUrl(kind, folder, date)) }, kind)]).flat());
+  };
+  const menu = h('select', { class: 'select', 'aria-label': 'Reference date',
+    style: 'width:auto;display:inline-block;margin:0 6px', onChange: (e) => show(e.target.value) },
+  set.reference_dates.map((d) => h('option', { value: d }, d)));
+  show(first);
+  return h('div', { class: 'small' }, 'Files of the reference date', menu, ': ', links,
+    '. Or: ', h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`));
+}
+
+function setCards(set, board, state, ctx) {
+  const shown = view(board, state.variable, state.period);
+  const whole = view(board, state.variable, 'all');
+  const realtimeOf = (id) => (whole.models || []).find((m) => m.model_id === id)?.realtime;
   const files = Object.entries(set.files || {});
   const results = Object.entries(set.results || {});
   const first = set.reference_dates[0];
   const last = set.reference_dates[set.reference_dates.length - 1];
+  const reference = (board && board.reference) || set.references[0];
   const about = h('div', { class: 'card' },
     h('h2', { style: 'font-size:24px;margin:0 0 6px' }, set.title),
     h('p', { class: 'muted', style: 'margin:0 0 8px' },
       `${set.reference_dates.length} reference dates from ${first} to ${last}; ${set.variables.join(', ')}; `,
       `up to ${set.horizon} days ahead; training data cut by ${set.as_of}. `,
-      `Skill is against ${(board && board.reference) || set.references[0]} run on the same data.`),
-    h('div', { class: 'small' }, 'Files of each reference date: ',
-      files.map(([kind, url], i) => [i ? ', ' : '', h('a', { href: safeUrl(url) }, kind)]),
-      '. Or: ', h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`)),
-    results.length ? h('div', { class: 'small' }, 'Submitted reforecasts (by model, then reference date): ',
-      results.map(([kind, url], i) => [i ? ', ' : '', h('a', { href: safeUrl(url) }, kind)])) : null);
-  const choices = ((board && board.variables) || []).map((v) => ({ value: v.variable, label: v.variable }));
-  if (choices.length > 1) choices.push({ value: 'all', label: 'All variables' });
+      `Skill is against ${reference} run on the same data.`),
+    packageFiles(set, files, first),
+    results.length ? h('div', { class: 'small', style: 'margin-top:6px' },
+      'Submitted reforecasts, one file per model, reference date and submission (open a folder as a ',
+      'dataset with duckdb or arrow): ',
+      results.map(([kind, url]) => h('div', null, `${kind}: `, h('code', null, url)))) : null);
+
+  // The filters, as on the real-time leaderboard.
+  const variables = ((board && board.variables) || []).map((v) => ({ value: v.variable, label: ctx.label(v.variable) }));
+  if (variables.length > 1) variables.push({ value: 'all', label: 'All variables' });
+  const periods = (whole.periods || []).map((p) => p.period);
+  const horizons = (ctx.horizons || []).filter((d) => d <= set.horizon);
+  const field = (label, control) => h('div', null, h('span', { class: 'field-label' }, label), control);
+  const controls = h('section', { class: 'filters', 'aria-label': 'Filters' },
+    variables.length > 1 ? field('Variable', chips(variables, state.variable, (v) => ctx.set({ variable: v }))) : null,
+    periods.length ? field('Reference dates', chips([{ value: 'all', label: 'All' }, ...periods.map((p) => ({ value: p, label: p }))],
+      state.period, (p) => ctx.set({ period: p }))) : null,
+    horizons.length ? field('Horizon', chips([{ value: null, label: 'All horizons' }, ...horizons.map((d) => ({ value: d, label: horizonLabel(d) }))],
+      state.horizon, (d) => ctx.set({ horizon: d }))) : null,
+    field('Show', chips([{ value: 'all', label: 'All models' }, { value: 'participants', label: 'Participants' }, { value: 'baselines', label: 'Baselines' }],
+      state.show, (v) => ctx.set({ show: v }))),
+    h('div', null, h('label', { class: 'field-label', for: 'mine' }, 'My model'),
+      h('input', {
+        class: 'input mono', id: 'mine', type: 'text', list: 'reforecast-model-ids', value: state.mine, placeholder: 'model_id',
+        onChange: (e) => { remembered('my-model', e.target.value.trim()); ctx.set({ mine: e.target.value.trim() }); },
+      }),
+      h('datalist', { id: 'reforecast-model-ids' }, (whole.models || []).filter((m) => !m.reference).map((m) => h('option', { value: m.model_id })))));
+
+  const what = [state.variable === 'all' ? 'all variables' : ctx.label(state.variable),
+    state.period === 'all' ? 'all reference dates' : `reference dates in ${state.period}`,
+    state.horizon === null ? 'all horizons' : horizonLabel(state.horizon)].join(' · ');
   const leaderboard = h('div', { class: 'card flush' },
-    h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, variable === 'all' ? 'Leaderboard: all variables' : `Leaderboard: ${variable}`),
-      h('span', { class: 'small muted' }, 'each model’s latest submission for each reference date; complete entries first, then by mean CRPS')),
-    choices.length > 1 ? h('div', { style: 'padding:0 16px 10px' }, chips(choices, variable, pickVariable)) : null,
-    variable === 'all' ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
+    h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Leaderboard'),
+      h('span', { class: 'small muted' }, `${what} · each model’s latest submission for each reference date`)),
+    state.variable === 'all' ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
       'Coverage and scores over every variable of the set: a model of fewer variables has lower coverage here, and its scores mix fewer variables than the others’.') : null,
-    models.length
-      ? table(['Model', 'Coverage', 'CRPS', 'Skill', 'Real time', 'Last submitted'], models.map(modelRow))
+    state.horizon !== null ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
+      'Skill and CRPS at this lead time only; coverage and the intervals are over all horizons.') : null,
+    (shown.models || []).length
+      ? leaderboardTable(shown, realtimeOf, ctx, state, reference)
       : h('p', { class: 'muted', style: 'padding:12px 16px' }, 'Nothing scored yet.'));
   const eventRows = (shown.events || []).map((e) => h('tr', null,
     h('td', null, e.event), h('td', null, e.model_id), h('td', null, num(e.crps, 3)), h('td', null, skill(e.skill))));
@@ -84,10 +209,10 @@ function setCards(set, board, variable, pickVariable) {
       table(['Event', 'Model', 'CRPS', 'Skill'], eventRows))
     : null;
   const note = h('p', { class: 'small muted' },
+    'Models are ranked by skill = 1 − CRPS_model ÷ CRPS_reference on the cells both scored, as on the real-time leaderboard; a model with fewer than ', String(ctx.minForecasts), ' reference dates is listed but not ranked. Coverage is the share of the cells the reference models scored that a model scored: a model of some depths or sites only is ranked on those. ',
     'Reforecasts are a test bed. The challenge scores them, but it cannot verify how they were made: the observations they are scored on are public. ',
-    'Real-time forecasts are the evaluation of record. The reforecast skill compared with real time is from each model’s ',
-    'submissions made before its first real-time forecast, in the same months of the year.');
-  return [about, leaderboard, events, note];
+    'Real-time forecasts are the evaluation of record. The Real time column compares each model’s real-time skill with its reforecast skill over all reference dates, in the same months of the year.');
+  return [about, controls, leaderboard, events, note];
 }
 
 // What reforecasts are, and what part they play in the challenge.
@@ -118,30 +243,45 @@ function about() {
 }
 
 export function init() {
-  boot(async (root) => {
+  boot(async (root, meta) => {
     const index = await data.reforecasts();
     if (!index || !index.sets.length) {
       mount(root, empty('This challenge has no reforecast sets.'));
       return;
     }
+    const models = await data.models().catch(() => ({ models: [] }));
+    const info = new Map((models?.models || []).map((m) => [m.model_id, m]));
+    const names = new Map((meta.variables || []).map((v) => [v.variable, v.long_name || v.variable]));
     const saved = readState();
-    const state = { set: index.sets.some((s) => s.id === saved.set) ? saved.set : index.sets[0].id,
-      variable: saved.variable };
+    const state = {
+      set: index.sets.some((s) => s.id === saved.set) ? saved.set : index.sets[0].id,
+      variable: saved.variable,
+      period: saved.period || 'all',
+      horizon: (meta.horizons || []).includes(Number(saved.horizon)) ? Number(saved.horizon) : null,
+      show: ['all', 'participants', 'baselines'].includes(saved.show) ? saved.show : 'all',
+      mine: remembered('my-model') || '',
+    };
     const body = h('div', { class: 'stack' });
     const picker = h('div');
+    const ctx = {
+      info, horizons: meta.horizons || [], label: (v) => names.get(v) || v, minForecasts: meta.min_forecasts || 5,
+      set: (change) => { Object.assign(state, change); draw(); },
+    };
 
     async function draw() {
-      writeState(state);
       if (index.sets.length > 1) {
         mount(picker, chips(index.sets.map((s) => ({ value: s.id, label: s.title })), state.set, (v) => { state.set = v; draw(); }));
       }
       const set = index.sets.find((s) => s.id === state.set);
       const board = await data.reforecast(set.id);
-      // A variable of this set (the one chosen before, if it is), else the set's first.
+      // A variable of this set (the one chosen before, if it is), else the set's first; a block of
+      // the year the set has, else all reference dates.
       const known = ((board && board.variables) || []).map((v) => v.variable);
       if (state.variable !== 'all' && !known.includes(state.variable)) state.variable = known[0] || 'all';
-      writeState(state);
-      mount(body, ...setCards(set, board, state.variable, (v) => { state.variable = v; draw(); }));
+      const periods = (view(board, state.variable, 'all').periods || []).map((p) => p.period);
+      if (state.period !== 'all' && !periods.includes(state.period)) state.period = 'all';
+      writeState({ set: state.set, variable: state.variable, period: state.period, horizon: state.horizon, show: state.show });
+      mount(body, ...setCards(set, board, state, ctx));
     }
 
     mount(root,

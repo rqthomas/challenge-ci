@@ -29,13 +29,20 @@ reforecast_flags(
 }
 \value{
 A tibble with one row per model that has both: \code{model_id}, \code{reforecast_skill}, its
-interval, \code{realtime_skill}, \code{realtime_dates}, \code{flag} (\code{TRUE}, \code{FALSE} or \code{NA} when not
-enough real-time record).
+interval, \code{realtime_skill}, \code{realtime_dates}, \code{flag} (\code{TRUE}, \code{FALSE} or \code{NA} when there is no
+verdict), \code{status}: \code{compared}, \code{few_dates} (fewer than \code{min_dates} real-time reference
+dates) or \code{reforecast_after_live} (every reforecast of the model was made after its first
+real-time forecast, so none is compared; its real-time skill is still given), and \code{basis}:
+\code{before_live} or \code{first_submission} (the model was live before the set was published), \code{NA}
+with \code{reforecast_after_live}.
 }
 \description{
 The leakage check. For a model with reforecast scores and real-time scores, the reforecast
 that counts is each reference date's latest submission made \strong{before the model's first real-time
-forecast} (later ones could be tuned to what it saw in real time). Its skill against the
+forecast} (later ones could be tuned to what it saw in real time). A model that was already
+forecasting in real time when the set was published (its reference baselines first scored) could
+not have done that, so for it each reference date's \strong{first} submission counts instead (later
+ones could be tuned to the reforecast and real-time scores it had seen). Its skill against the
 reference, with the bootstrap interval over reference dates, is compared with the model's
 real-time skill against the same model, on the set's variables and sites, at matched horizons,
 and only in the months of the year the set's reference dates are in (skill varies with season). A

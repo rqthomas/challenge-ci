@@ -33,6 +33,7 @@ numeric;
 \item an \code{ensemble} column (it must be called \code{parameter});
 \item no \code{family} or \code{parameter} column, more than one \code{family}, or more than 500
 ensemble members;
+\item for \code{family = quantile}, a problem with the levels (see \code{\link[=quantile_problems]{quantile_problems()}});
 \item no \code{datetime} column, or one that is not a date or date-time;
 \item no \code{model_id}, \code{reference_datetime}, \code{site_id} or \code{duration} column. With
 \code{legacy = TRUE} these are warnings instead, because the old format left

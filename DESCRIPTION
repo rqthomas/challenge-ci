@@ -43,6 +43,7 @@ Suggests:
     gefs4cast,
     imputeTS,
     jsonvalidate,
+    nanoparquet,
     parallel,
     score4cast,
     scoringRules,

@@ -123,6 +123,21 @@ The following names and parameterization of the distribution are currently suppo
 
 If you are submitting a forecast that is not in the supported list, we recommend using the ensemble format and sampling from your distribution to generate a set of ensemble members that represents your forecast distribution.
 
+#### Quantile forecast
+
+```{r quantile-rules}
+#| include: false
+quantile_rules <- quantile_settings(cfg)
+```
+
+A model that predicts quantiles (quantile regression, many machine-learning and foundation models) can submit them directly: `family` is `quantile`, and each forecasted variable, site_id, depth and time has one row per quantile level, with the level in `parameter` (a number between 0 and 1, such as `0.025` or `0.5`) and the value at that level in `prediction`.
+Each forecast needs at least `r quantile_rules$min_levels` levels, including `r paste0("\x60", quantile_rules$required_levels, "\x60", collapse = ", ")`; a level may appear only once, and the values must not decrease as the level increases.
+More levels, reaching further into the tails, are scored more accurately: the 23 levels 0.01, 0.025, 0.05, 0.10, ..., 0.95, 0.975, 0.99 are a good choice.
+
+A quantile forecast's CRPS is approximated from its levels (twice the quantile, or pinball, loss at each level, weighted by the level's share of 0 to 1; Laio and Tamea 2007, Gneiting and Ranjan 2011): within about 0.25% of the exact CRPS with 21 or 23 levels from 0.01 to 0.99, and about 5% above it with the nine levels 0.1 to 0.9.
+A set of quantiles has no density, so a quantile forecast has no log score.
+Its mean and standard deviation (for the summaries and plots) come from the quantile function, linear between the levels with normal tails beyond the outermost ones.
+
 #### Ensemble (or sample) forecast
 
 Ensemble (or sample) forecasts use the `family` value of `ensemble` and the `parameter` values are the ensemble index.

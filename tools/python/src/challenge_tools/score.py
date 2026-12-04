@@ -12,7 +12,10 @@ score (CRPS) and the log score are computed with the same formulas as the challe
   * `sample` (or `ensemble`): the CRPS of the ensemble as an empirical distribution; the log score
     of a kernel density with R's bw.nrd bandwidth (as scoringRules::logs_sample);
   * `normal` (mu, sigma), `lognormal` (mu, sigma), `uniform` (min, max), `logistic` (location,
-    scale), `exponential` (rate) and `bernoulli` (prob).
+    scale), `exponential` (rate) and `bernoulli` (prob);
+  * `quantile` (one row per level, the level in `parameter`): twice the quantile (pinball) scores
+    at the levels, each weighted by its share of [0, 1], an approximation of the CRPS
+    (score4cast::crps_quantile); no log score (NaN). An invalid set of levels scores NaN.
 
 The challenge's other families (gamma, poisson, beta) need the R tools. Rows beyond a variable's
 maximum horizon, or before the reference date, are dropped as the challenge drops them (the
@@ -85,12 +88,40 @@ def logs_sample(y, x):
     return float(-(top + math.log(np.exp(z - top).sum()) - math.log(len(x)) - math.log(bw * SQRT_2PI)))
 
 
+def crps_quantile(y, parameters):
+    """CRPS of a forecast given as quantiles, {level: value} (score4cast::crps_quantile).
+
+    Twice the quantile (pinball) score at each level, weighted by the level's share of [0, 1]
+    (from the midpoint to its lower neighbour to the midpoint to its upper one, the outer levels
+    out to 0 and 1). NaN for an invalid forecast: fewer than two levels, a level that is not a
+    number in (0, 1), a level given twice, or values that decrease as the level increases."""
+    try:
+        pairs = [(float(level), float(value)) for level, value in parameters.items()]
+    except (TypeError, ValueError):
+        return float("nan")
+    levels = np.array([p[0] for p in pairs])
+    values = np.array([p[1] for p in pairs])
+    if (len(levels) < 2 or np.isnan(levels).any() or np.isnan(values).any() or math.isnan(y)
+            or ((levels <= 0) | (levels >= 1)).any() or len(np.unique(levels)) < len(levels)):
+        return float("nan")
+    order = np.argsort(levels)
+    levels, values = levels[order], values[order]
+    if (np.diff(values) < 0).any():
+        return float("nan")
+    edges = np.concatenate([[0.0], (levels[1:] + levels[:-1]) / 2, [1.0]])
+    pinball = ((y < values).astype(float) - levels) * (values - y)
+    return float(2 * np.sum(np.diff(edges) * pinball))
+
+
 def crps_logs(family, parameters, y):
     """(crps, logs) of one forecast distribution at the observation `y`.
 
-    `parameters` is {name: value} for a distribution and the list of members for a sample."""
+    `parameters` is {name: value} for a distribution, {level: value} for quantiles, and the list
+    of members for a sample."""
     if family in ("sample", "ensemble"):
         return crps_sample(y, parameters), logs_sample(y, parameters)
+    if family == "quantile":
+        return crps_quantile(y, parameters), float("nan")
     if family == "normal":
         mu, s = parameters["mu"], parameters["sigma"]
         z = (y - mu) / s

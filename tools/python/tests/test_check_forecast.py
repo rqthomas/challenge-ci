@@ -88,3 +88,52 @@ def test_a_forecast_file_is_a_csv_csv_gz_or_parquet():
     names = ["a.csv", "a.csv.gz", "a.parquet", "a.nc", "a.json", "a.parquet.txt"]
     assert [bool(check_forecast.FORECAST_FILE.search(n)) for n in names] == \
         [True, True, True, False, False, False]
+
+
+HUB_LEVELS = [0.01, 0.025, *[round(0.05 * i, 2) for i in range(1, 20)], 0.975, 0.99]
+
+
+def quantile_forecast(levels=HUB_LEVELS):
+    from statistics import NormalDist
+    rows = []
+    for site in ("fcre", "bvre"):
+        for day in (1, 2):
+            for level in levels:
+                rows.append(dict(model_id="m", reference_datetime="2026-01-01", datetime=f"2026-01-0{1 + day}",
+                                 duration="P1D", site_id=site, variable="temperature", family="quantile",
+                                 parameter=str(level), prediction=NormalDist(10, 1).inv_cdf(level)))
+    return pd.DataFrame(rows)
+
+
+def test_a_valid_quantile_forecast_has_no_problems(repo, capsys):
+    code, out = run(repo, capsys, quantile_forecast())
+    assert code == 0 and "no problems found" in out
+    code, out = run(repo, capsys, quantile_forecast([round(0.1 * i, 1) for i in range(1, 10)]))
+    assert code == 0, out
+
+
+def test_quantile_problems_are_reported_as_the_engine_does(repo, capsys):
+    d = quantile_forecast()
+    d.loc[0, "parameter"] = "mu"
+    code, out = run(repo, capsys, d)
+    assert code == 1 and "must be numbers between 0 and 1, not 0 or 1; found 'mu'" in out
+
+    d = quantile_forecast()
+    d.loc[(d["site_id"] == "fcre") & (d["datetime"] == "2026-01-02") & (d["parameter"] == "0.99"), "prediction"] = 0
+    code, out = run(repo, capsys, d)
+    assert code == 1 and "values that decrease as the quantile level increases, in 1 forecast\n" in out
+
+    code, out = run(repo, capsys, quantile_forecast([0.05, 0.5, 0.95]))
+    assert code == 1 and "testcast: fewer than 9 quantile levels (the fewest this challenge accepts), in 4 forecasts" in out
+
+    no_median = [0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.7, 0.8, 0.9, 0.95, 0.975]
+    code, out = run(repo, capsys, quantile_forecast(no_median))
+    assert code == 1 and "the required quantile level(s) 0.5 missing, in 4 forecasts" in out
+
+
+def test_quantile_rules_come_from_the_challenge(repo, capsys):
+    config = repo / "challenge_configuration.yaml"
+    config.write_text(config.read_text() + "submissions:\n  quantiles: {min_levels: 3, required_levels: [0.5, 0.3]}\n")
+    code, out = run(repo, capsys, quantile_forecast([0.1, 0.5, 0.9]))
+    assert code == 1 and "the required quantile level(s) 0.5, 0.3 missing, in 4 forecasts" in out
+    assert "fewer than" not in out

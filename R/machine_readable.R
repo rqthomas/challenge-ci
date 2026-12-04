@@ -13,16 +13,31 @@
 #'
 #' The families (`family` column) the scoring understands, with the names of the `parameter`
 #' values each needs. `sample` (also written `ensemble`) takes any number of members, named
-#' as you like.
+#' as you like; `quantile` takes one row per quantile level, the level (a number in (0, 1)) in
+#' `parameter` (see [quantile_problems()]).
 #'
-#' @return A named list: family = character vector of parameter names (`NULL` for `sample`).
+#' @return A named list: family = character vector of parameter names (`NULL` for `sample` and
+#'   `quantile`, whose parameters are member labels and levels).
 #' @export
 #' @examples
 #' forecast_families()$normal
 forecast_families <- function() {
   list(sample = NULL, normal = c("mu", "sigma"), lognormal = c("mu", "sigma"),
        uniform = c("min", "max"), logistic = c("location", "scale"), exponential = "rate",
-       bernoulli = "prob", gamma = c("shape", "rate"), poisson = "lambda")
+       bernoulli = "prob", gamma = c("shape", "rate"), poisson = "lambda", quantile = NULL)
+}
+
+# The families whose parameters are named (not member labels or levels).
+parametric_families <- function() {
+  families <- forecast_families()
+  names(families)[!vapply(families, is.null, logical(1))]
+}
+
+# What a family's `parameter` holds, in words, for the task description and the schema.
+family_parameters_text <- function(family, parameters) {
+  if (family == "sample") return("any distinct labels (ensemble members)")
+  if (family == "quantile") return("the quantile level, a number in (0, 1) such as 0.025 or 0.5")
+  parameters
 }
 
 # The site's address without a trailing slash, or NULL.
@@ -44,6 +59,20 @@ drop_empty <- function(x) purrr::compact(x)
 meta_dataset <- function(meta, id) {
   found <- Filter(function(d) identical(d$id, id), meta$datasets)
   if (length(found) == 0) NULL else found[[1]]
+}
+
+# The quantile family's rules and scoring, for task.json.
+quantile_task <- function(cfg) {
+  rules <- quantile_settings(cfg)
+  list(
+    min_levels = rules$min_levels,
+    required_levels = as.list(rules$required_levels),
+    crps = paste("Twice the quantile (pinball) scores at the submitted levels, each weighted by",
+                 "its share of [0, 1]: an approximation of the CRPS, closer the more and the wider",
+                 "the levels. No log score."),
+    summaries = paste("From the quantile function, linear between levels with normal tails:",
+                      "median and quantiles read from it, mean and sd its moments.")
+  )
 }
 
 #' Describe the task for machines: `task.json`
@@ -111,10 +140,10 @@ task_json <- function(cfg, meta) {
                               "site_id", "variable", "family", "parameter", "prediction"),
       position_columns = as.list(names(positions)),
       families = purrr::imap(families, function(p, name) {
-        list(family = name,
-             parameters = if (is.null(p)) "any distinct labels (ensemble members)" else as.list(p))
+        list(family = name, parameters = as.list(family_parameters_text(name, p)))
       }) |> unname(),
       max_ensemble_members = 500L,
+      quantiles = quantile_task(cfg),
       max_rows_per_file = config_get(cfg, "submissions", "max_rows", default = 5e6),
       schema_url = site_address(cfg, "data/forecast.schema.json"),
       routes = drop_empty(list(
@@ -211,10 +240,12 @@ forecast_json_schema <- function(cfg, meta) {
     variable = list(enum = as.list(names_of("variable"))),
     family = list(enum = as.list(c(names(forecast_families()), "ensemble")),
                   description = paste("One family per file. `sample` and `ensemble` are the same:",
-                                      "one row per member, `parameter` is the member label.")),
-    parameter = list(type = list("string", "integer"),
-                     description = paste("Ensemble member label, or the distribution's parameter:",
-                                         paste(vapply(names(forecast_families())[-1], function(f) {
+                                      "one row per member, `parameter` is the member label.",
+                                      "`quantile`: one row per level, `parameter` is the level.")),
+    parameter = list(type = list("string", "integer", "number"),
+                     description = paste("Ensemble member label, the quantile level (a number in",
+                                         "(0, 1)), or the distribution's parameter:",
+                                         paste(vapply(parametric_families(), function(f) {
                                            paste0(f, " (",
                                                   paste(forecast_families()[[f]], collapse = ", "),
                                                   ")")

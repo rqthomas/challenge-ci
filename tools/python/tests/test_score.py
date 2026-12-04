@@ -16,7 +16,9 @@ def test_the_scores_match_the_shared_cases(case):
     parameters = case["parameters"]
     crps, logs = score.crps_logs(case["family"], parameters, case["observation"])
     assert crps == pytest.approx(case["crps"], rel=1e-9, abs=1e-9)
-    if math.isinf(case["logs"]):
+    if case["logs"] is None:
+        assert math.isnan(logs)
+    elif math.isinf(case["logs"]):
         assert math.isinf(logs)
     else:
         assert logs == pytest.approx(case["logs"], rel=1e-9, abs=1e-9)
@@ -96,3 +98,29 @@ def test_the_command_scores_a_file_against_local_targets(repo, capsys):
     out = capsys.readouterr().out
     assert "scored 2 forecast rows" in out and "temperature" in out
     assert len(pd.read_csv(repo / "s.csv")) == 2
+
+
+def test_a_quantile_forecast_is_scored_with_no_log_score():
+    from statistics import NormalDist
+    levels = [0.01, 0.025, *[round(0.05 * i, 2) for i in range(1, 20)], 0.975, 0.99]
+    rows = [dict(model_id="q", reference_datetime="2026-01-01", datetime="2026-01-02", duration="P1D",
+                 site_id=site, variable="temperature", family="quantile", parameter=str(level),
+                 prediction=NormalDist(10, 1).inv_cdf(level))
+            for site in ("fcre", "bvre") for level in levels]
+    scores = score.score_forecast(pd.DataFrame(rows), targets(10.5))
+    assert len(scores) == 2 and scores["logs"].isna().all()
+    exact = score.crps_logs("normal", {"mu": 10, "sigma": 1}, 10.5)[0]
+    assert scores["crps"].tolist() == pytest.approx([exact, exact], rel=0.01)
+    summary = score.summarize_scores(scores)
+    assert summary["crps"].iloc[0] == pytest.approx(exact, rel=0.01) and math.isnan(summary["logs"].iloc[0])
+
+
+@pytest.mark.parametrize("parameters", [
+    {"0.5": 1.0},                       # one level
+    {"0": 1.0, "0.5": 2.0},             # level 0
+    {"0.5": 1.0, "1": 2.0},             # level 1
+    {"0.1": 1.0, "mu": 2.0},            # not a number
+    {"0.1": 2.0, "0.9": 1.0},           # values decrease
+])
+def test_invalid_quantile_forecasts_score_nan(parameters):
+    assert math.isnan(score.crps_quantile(1.0, parameters))

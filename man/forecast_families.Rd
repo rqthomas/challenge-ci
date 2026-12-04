@@ -7,12 +7,14 @@
 forecast_families()
 }
 \value{
-A named list: family = character vector of parameter names (\code{NULL} for \code{sample}).
+A named list: family = character vector of parameter names (\code{NULL} for \code{sample} and
+\code{quantile}, whose parameters are member labels and levels).
 }
 \description{
 The families (\code{family} column) the scoring understands, with the names of the \code{parameter}
 values each needs. \code{sample} (also written \code{ensemble}) takes any number of members, named
-as you like.
+as you like; \code{quantile} takes one row per quantile level, the level (a number in (0, 1)) in
+\code{parameter} (see \code{\link[=quantile_problems]{quantile_problems()}}).
 }
 \examples{
 forecast_families()$normal

@@ -1064,7 +1064,10 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
 #'
 #' The leakage check. For a model with reforecast scores and real-time scores, the reforecast
 #' that counts is each reference date's latest submission made **before the model's first real-time
-#' forecast** (later ones could be tuned to what it saw in real time). Its skill against the
+#' forecast** (later ones could be tuned to what it saw in real time). A model that was already
+#' forecasting in real time when the set was published (its reference baselines first scored) could
+#' not have done that, so for it each reference date's **first** submission counts instead (later
+#' ones could be tuned to the reforecast and real-time scores it had seen). Its skill against the
 #' reference, with the bootstrap interval over reference dates, is compared with the model's
 #' real-time skill against the same model, on the set's variables and sites, at matched horizons,
 #' and only in the months of the year the set's reference dates are in (skill varies with season). A
@@ -1077,15 +1080,19 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
 #' @inheritParams summarize_reforecast
 #' @param min_dates Real-time reference dates needed before a model is compared.
 #' @return A tibble with one row per model that has both: `model_id`, `reforecast_skill`, its
-#'   interval, `realtime_skill`, `realtime_dates`, `flag` (`TRUE`, `FALSE` or `NA` when not
-#'   enough real-time record).
+#'   interval, `realtime_skill`, `realtime_dates`, `flag` (`TRUE`, `FALSE` or `NA` when there is no
+#'   verdict), `status`: `compared`, `few_dates` (fewer than `min_dates` real-time reference
+#'   dates) or `reforecast_after_live` (every reforecast of the model was made after its first
+#'   real-time forecast, so none is compared; its real-time skill is still given), and `basis`:
+#'   `before_live` or `first_submission` (the model was live before the set was published), `NA`
+#'   with `reforecast_after_live`.
 #' @export
 reforecast_flags <- function(scores, realtime, set, reference = set$references[1],
                              min_dates = 30, n_boot = 500) {
   empty <- tibble::tibble(model_id = character(), reforecast_skill = numeric(),
                           reforecast_low = numeric(), reforecast_high = numeric(),
                           realtime_skill = numeric(), realtime_dates = integer(),
-                          flag = logical())
+                          flag = logical(), status = character(), basis = character())
   if (is.null(realtime) || nrow(realtime) == 0 || is.null(scores)) return(empty)
   realtime$pub_datetime <- lubridate::as_datetime(realtime$pub_datetime)
   realtime$reference_datetime <- lubridate::as_datetime(realtime$reference_datetime)
@@ -1101,25 +1108,43 @@ reforecast_flags <- function(scores, realtime, set, reference = set$references[1
   names(base)[names(base) == "crps"] <- "crps_base"
   models <- intersect(unique(scores$model_id), unique(realtime$model_id))
   models <- setdiff(models, set$references)
+  # When the set was published: its reference baselines are scored as it is built.
+  refs <- scores[scores$model_id %in% set$references, ]
+  published <- if (nrow(refs) > 0) min(lubridate::as_datetime(refs$pub_datetime)) else NA
   rows <- purrr::map(models, function(m) {
     mine <- realtime[realtime$model_id == m, ]
     first <- min(mine$pub_datetime)
-    # The model's submissions from before it went live; the references' whatever their date.
-    own <- scores[scores$model_id == m &
-                    lubridate::as_datetime(scores$pub_datetime) < first, ]
-    both <- rbind_scores(own, scores[scores$model_id %in% set$references, ])
-    summary <- tryCatch(summarize_reforecast(both, set, reference, n_boot = n_boot)$models,
-                        error = function(e) NULL)
-    if (is.null(summary) || !m %in% summary$model_id) return(NULL)
-    r <- summary[summary$model_id == m, ]
+    theirs <- scores[scores$model_id == m, ]
+    theirs$pub_datetime <- lubridate::as_datetime(theirs$pub_datetime)
+    # Live before the set existed: each reference date's first submission. Otherwise the ones from
+    # before it went live. The references' count whatever their date.
+    first_submission <- !is.na(published) && first < published
+    own <- if (first_submission) {
+      day <- format(as.Date(lubridate::as_datetime(theirs$reference_datetime)))
+      theirs[theirs$pub_datetime == stats::ave(as.numeric(theirs$pub_datetime), day, FUN = min), ]
+    } else {
+      theirs[theirs$pub_datetime < first, ]
+    }
+    basis <- if (first_submission) "first_submission" else "before_live"
     matched <- dplyr::inner_join(mine[c(keys, "crps")], base, by = keys, na_matches = "na")
     dates <- length(unique(matched$reference_datetime))
     skill <- if (nrow(matched) == 0) NA_real_ else 1 - mean(matched$crps) / mean(matched$crps_base)
-    flag <- if (dates < min_dates || is.na(skill) || is.na(r$skill_low)) NA else
-      skill < r$skill_low
+    # Its real-time record is reported even when no reforecast of it counts.
+    after_live <- tibble::tibble(model_id = m, reforecast_skill = NA_real_,
+                                 reforecast_low = NA_real_, reforecast_high = NA_real_,
+                                 realtime_skill = skill, realtime_dates = dates, flag = NA,
+                                 status = "reforecast_after_live", basis = NA_character_)
+    if (nrow(own) == 0) return(after_live)
+    both <- rbind_scores(own, scores[scores$model_id %in% set$references, ])
+    summary <- tryCatch(summarize_reforecast(both, set, reference, n_boot = n_boot)$models,
+                        error = function(e) NULL)
+    if (is.null(summary) || !m %in% summary$model_id) return(after_live)
+    r <- summary[summary$model_id == m, ]
+    compared <- !(dates < min_dates || is.na(skill) || is.na(r$skill_low))
     tibble::tibble(model_id = m, reforecast_skill = r$skill, reforecast_low = r$skill_low,
                    reforecast_high = r$skill_high, realtime_skill = skill,
-                   realtime_dates = dates, flag = flag)
+                   realtime_dates = dates, flag = if (compared) skill < r$skill_low else NA,
+                   status = if (compared) "compared" else "few_dates", basis = basis)
   })
   out <- purrr::list_rbind(purrr::compact(rows))
   if (nrow(out) == 0) empty else out
@@ -1194,7 +1219,8 @@ reforecast_board <- function(scores, realtime, set) {
         skill = jnum(f$realtime_skill), dates = f$realtime_dates,
         reforecast_skill = jnum(f$reforecast_skill),
         reforecast_interval = jarr(c(f$reforecast_low, f$reforecast_high), 4),
-        flag = if (is.na(f$flag)) NULL else f$flag
+        flag = if (is.na(f$flag)) NULL else f$flag, status = f$status,
+        basis = if (is.na(f$basis)) NULL else f$basis
       ))
     }
     purrr::compact(list(
@@ -1217,6 +1243,26 @@ reforecast_board <- function(scores, realtime, set) {
   purrr::compact(list(models = models, events = events))
 }
 
+# Three-month blocks of the year, named by their months so they read the same in either hemisphere.
+reforecast_season_blocks <- list(c(12L, 1L, 2L), 3:5, 6:8, 9:11)
+
+# The leaderboard of each block of the year the set's reference dates fall in (`periods`), when they
+# fall in more than one: the same summary on that block's reference dates only. The real-time
+# comparison is not repeated (it is over the whole set).
+reforecast_periods <- function(scores, set) {
+  months <- as.integer(format(set$reference_dates, "%m"))
+  blocks <- Filter(function(b) any(months %in% b), reforecast_season_blocks)
+  if (length(blocks) < 2) return(NULL)
+  scored_month <- as.integer(format(lubridate::as_datetime(scores$reference_datetime), "%m"))
+  periods <- purrr::map(blocks, function(b) {
+    part <- scores[scored_month %in% b, ]
+    if (nrow(part) == 0) return(NULL)
+    label <- paste0(month.abb[b[1]], "–", month.abb[b[length(b)]])
+    list(period = label, months = as.list(b), models = reforecast_board(part, NULL, set)$models)
+  })
+  purrr::compact(periods)
+}
+
 # data/reforecast/<id>.json: the leaderboard of each variable (coverage, scores and the real-time
 # comparison of a variable measured against that variable's cells only, so a model of one variable
 # ranks fully on it), and of all the set's variables together.
@@ -1232,9 +1278,12 @@ reforecast_set_json <- function(cfg, staged, now) {
   scored <- intersect(set$variables, unique(scores$variable))
   by_variable <- purrr::map(scored, function(v) {
     rt <- if (!is.null(realtime) && nrow(realtime) > 0) realtime[realtime$variable == v, ]
-    c(list(variable = v), reforecast_board(scores[scores$variable == v, ], rt, set))
+    mine <- scores[scores$variable == v, ]
+    c(list(variable = v), reforecast_board(mine, rt, set),
+      purrr::compact(list(periods = reforecast_periods(mine, set))))
   })
-  c(base, reforecast_board(scores, realtime, set), list(variables = by_variable))
+  c(base, reforecast_board(scores, realtime, set),
+    purrr::compact(list(periods = reforecast_periods(scores, set))), list(variables = by_variable))
 }
 
 # Write the reforecast files of the dashboard's data folder.

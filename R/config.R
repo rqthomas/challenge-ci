@@ -111,9 +111,15 @@ config_defaults <- function() {
       use_bucket = TRUE,
       baselines_destination = "submissions_bucket",
       results_max_rows = 200,
+      # Stop taking new files after this many minutes, well inside the job's 60-minute limit, so
+      # a large burst (a reforecast set, a backfill) ends cleanly and the next run goes on.
+      time_budget_minutes = 45,
       # From the size measurements (dev/size_measurements.R): 5 million rows take about
       # 6.6 GB at intake, within a 16 GB GitHub runner; 10 million take 10.7 GB.
       max_rows = 5e6,
+      # Quantile forecasts: at least nine levels (0.1 to 0.9 by 0.1 is the smallest common
+      # set), one of them the median.
+      quantiles = list(min_levels = 9, required_levels = 0.5),
       bucket = list(delete_processed = TRUE, anonymous_access = TRUE, public = TRUE),
       repos = list(max_file_mb = 100, max_files_per_repo = 100,
                    issue_registration = FALSE, pub_datetime = "processed",
@@ -447,6 +453,10 @@ config_problems <- function(cfg) {
     add("error", "submissions$baselines_destination",
         paste0("must be one of ", paste(baseline_destinations, collapse = ", ")))
   }
+  budget <- cfg$submissions$time_budget_minutes
+  if (!is.null(budget) && !(is.numeric(budget) && length(budget) == 1 && budget > 0)) {
+    add("error", "submissions$time_budget_minutes", "must be a number of minutes, more than 0")
+  }
   late <- cfg$submissions$max_late_days
   if (!is.null(late) && !(is.numeric(late) && length(late) == 1 && !is.na(late) && late >= 0)) {
     add("error", "submissions$max_late_days", "must be a number of days, 0 or more")
@@ -538,6 +548,19 @@ config_problems <- function(cfg) {
   if (!is.null(max_rows) && !(is.numeric(max_rows) && length(max_rows) == 1 && !is.na(max_rows) &&
                                 max_rows >= 1)) {
     add("error", "submissions$max_rows", "must be a number of rows, 1 or more")
+  }
+  quantiles <- cfg$submissions$quantiles
+  min_levels <- quantiles$min_levels
+  if (!is.null(min_levels) && !(is.numeric(min_levels) && length(min_levels) == 1 &&
+                                  !is.na(min_levels) && min_levels >= 2 &&
+                                  min_levels == round(min_levels))) {
+    add("error", "submissions$quantiles$min_levels", "must be a whole number, 2 or more")
+  }
+  required <- unlist(quantiles$required_levels)
+  if (!is.null(required) && !(is.numeric(required) && !anyNA(required) &&
+                                all(required > 0 & required < 1))) {
+    add("error", "submissions$quantiles$required_levels",
+        "must be a list of quantile levels, numbers between 0 and 1 (such as [0.5])")
   }
   targets_secrets <- cfg$ci$targets_secrets
   if (!is.null(targets_secrets) &&

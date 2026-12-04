@@ -28,6 +28,11 @@ test_that("task.json says what to forecast, how, where the data are and how it i
   families <- vapply(task$forecast$families, `[[`, "", "family")
   expect_true(all(c("sample", "normal") %in% families))
   expect_equal(unlist(task$forecast$families[[2]]$parameters), c("mu", "sigma"))
+  # Quantile forecasts: the level in `parameter`, and the challenge's rules.
+  quantile <- Filter(function(f) f$family == "quantile", task$forecast$families)[[1]]
+  expect_match(unlist(quantile$parameters), "quantile level")
+  expect_equal(task$forecast$quantiles$min_levels, 9)
+  expect_equal(unlist(task$forecast$quantiles$required_levels), 0.5)
   # The targets: parquet and csv, the grid and the snapshot pattern the challenge asked for.
   lakes <- task$data$targets[[1]]
   expect_match(lakes$parquet, "lakes-targets.parquet$")
@@ -64,6 +69,9 @@ test_that("the forecast schema accepts valid rows and refuses the others", {
   expect_false(ok(utils::modifyList(row, list(site_id = "ZZZZ"))))               # not a site
   expect_false(ok(utils::modifyList(row, list(duration = "P1W"))))               # not this variable's
   expect_false(ok(utils::modifyList(row, list(family = "weibull"))))
+  # A quantile row, its level as text or a number.
+  expect_true(ok(utils::modifyList(row, list(family = "quantile", parameter = "0.025"))))
+  expect_true(ok(utils::modifyList(row, list(family = "quantile", parameter = 0.025))))
   expect_false(ok(row[setdiff(names(row), "prediction")]))                       # missing column
   expect_false(ok(utils::modifyList(row, list(prediction = "ten"))))
 })

@@ -331,7 +331,26 @@ test_that("a model whose real-time skill falls below its reforecast skill is fla
   # A reforecast submitted after going live does not count.
   late <- dplyr::mutate(scores, pub_datetime = dplyr::if_else(
     .data$model_id == "leaky", as.POSIXct("2026-06-01", tz = "UTC"), .data$pub_datetime))
-  expect_false("leaky" %in% reforecast_flags(late, realtime, set, n_boot = 50)$model_id)
+  after <- reforecast_flags(late, realtime, set, n_boot = 50)
+  leaky <- after[after$model_id == "leaky", ]
+  expect_equal(leaky$status, "reforecast_after_live")
+  expect_true(is.na(leaky$flag) && is.na(leaky$reforecast_skill))
+  expect_equal(leaky$realtime_dates, 40)            # its real-time record is still reported
+  expect_equal(flags$status[flags$model_id == "honest"], "compared")
+  expect_true(all(few$status == "few_dates"))
+  expect_equal(flags$basis[flags$model_id == "honest"], "before_live")
+
+  # A set published after the models went live (its references scored on 1 March, the models live
+  # since 1 February): each reference date's first submission counts, so a later resubmission made to
+  # look like the real-time record does not hide the leak.
+  published <- dplyr::mutate(scores, pub_datetime = as.POSIXct("2026-03-01", tz = "UTC"))
+  published$pub_datetime[published$model_id != "climatology"] <- as.POSIXct("2026-03-02", tz = "UTC")
+  tuned <- dplyr::mutate(scores[scores$model_id == "leaky", ], crps = 1.9,
+                         pub_datetime = as.POSIXct("2026-04-01", tz = "UTC"))
+  live_first <- reforecast_flags(dplyr::bind_rows(published, tuned), realtime, set, n_boot = 50)
+  expect_equal(live_first$basis[live_first$model_id == "leaky"], "first_submission")
+  expect_true(live_first$flag[live_first$model_id == "leaky"])
+  expect_false(live_first$flag[live_first$model_id == "honest"])
 })
 
 test_that("the Reforecasts page is in the navigation only with reforecast sets", {
@@ -397,6 +416,37 @@ test_that("the leaderboard is broken down by variable, so a model of one variabl
   expect_equal(temperature$models[[1]]$model_id, "temp-only")       # complete, and the lower CRPS
   oxygen <- board$variables[[2]]
   expect_false("temp-only" %in% vapply(oxygen$models, `[[`, "", "model_id"))
+})
+
+test_that("a set over more than one block of the year has a leaderboard for each block", {
+  set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
+  set$reference_dates <- as.Date(c("2024-01-07", "2024-07-07"))
+  cell <- function(model, reference_date, crps) {
+    tibble::tibble(model_id = model, site_id = "AAAA", variable = "temperature",
+                   reference_datetime = as.POSIXct(reference_date, tz = "UTC"),
+                   datetime = as.POSIXct(reference_date, tz = "UTC") + 86400 * 1:2, crps = crps,
+                   logs = 1, pub_datetime = as.POSIXct("2026-01-01", tz = "UTC"))
+  }
+  # "team" is good in winter (half climatology's CRPS) and no better in summer.
+  scores <- dplyr::bind_rows(cell("climatology", "2024-01-07", 2), cell("climatology", "2024-07-07", 2),
+                             cell("team", "2024-01-07", 1), cell("team", "2024-07-07", 2))
+  board <- reforecast_set_json(list(), list(set = set, scores = scores, realtime = NULL),
+                               as.POSIXct("2026-12-01", tz = "UTC"))
+  periods <- board$periods
+  expect_equal(vapply(periods, `[[`, "", "period"), c("Dec–Feb", "Jun–Aug"))
+  skill_in <- function(p) {
+    models <- p$models
+    models[[which(vapply(models, `[[`, "", "model_id") == "team")]]$skill
+  }
+  expect_equal(skill_in(periods[[1]]), 0.5)
+  expect_equal(skill_in(periods[[2]]), 0)
+  expect_length(board$variables[[1]]$periods, 2)
+  # One block only: no periods.
+  set$reference_dates <- as.Date("2024-01-07")
+  one <- reforecast_set_json(list(), list(set = set, scores = scores[scores$reference_datetime <
+                                                                       as.POSIXct("2024-03-01", tz = "UTC"), ],
+                                          realtime = NULL), as.POSIXct("2026-12-01", tz = "UTC"))
+  expect_null(one$periods)
 })
 
 test_that("the weather history is the whole published analysis, and can be rewritten on its own", {

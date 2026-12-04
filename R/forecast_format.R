@@ -110,6 +110,7 @@ read_submission_parquet <- function(path) {
 #' * an `ensemble` column (it must be called `parameter`);
 #' * no `family` or `parameter` column, more than one `family`, or more than 500
 #'   ensemble members;
+#' * for `family = quantile`, a problem with the levels (see [quantile_problems()]);
 #' * no `datetime` column, or one that is not a date or date-time;
 #' * no `model_id`, `reference_datetime`, `site_id` or `duration` column. With
 #'   `legacy = TRUE` these are warnings instead, because the old format left
@@ -188,6 +189,8 @@ validate_forecast <- function(fc, cfg, legacy = FALSE) {
       if (dplyr::n_distinct(fc$parameter) > 500) {
         add("error", "more than 500 ensemble members")
       }
+    } else if (identical(as.character(families), "quantile")) {
+      for (msg in quantile_problems(fc, cfg)) add("error", msg)
     }
   }
 
@@ -225,6 +228,98 @@ validate_forecast <- function(fc, cfg, legacy = FALSE) {
   positions <- apply_position_rules(fc, cfg)$problems
   tibble::tibble(severity = c(severity, positions$severity),
                  message = c(problems, positions$message))
+}
+
+#' The quantile rules of a challenge
+#'
+#' @inheritParams config_get
+#' @return A list: `min_levels` (the fewest levels a quantile forecast may have)
+#'   and `required_levels` (levels every quantile forecast must include).
+#' @export
+quantile_settings <- function(cfg) {
+  list(min_levels = as.integer(config_get(cfg, "submissions", "quantiles", "min_levels",
+                                          default = 9)),
+       required_levels = as.numeric(unlist(config_get(cfg, "submissions", "quantiles",
+                                                      "required_levels", default = 0.5))))
+}
+
+# Whether the installed score4cast scores quantile forecasts (crps_quantile(), added with the
+# quantile family). A function, so tests can stand in for either version.
+score4cast_scores_quantiles <- function() {
+  requireNamespace("score4cast", quietly = TRUE) &&
+    exists("crps_quantile", envir = asNamespace("score4cast"), inherits = FALSE)
+}
+
+#' Problems with a quantile forecast
+#'
+#' A forecast with `family = quantile` has one row per quantile level for each
+#' forecast (a reference date, site, position, datetime, variable and
+#' duration): the level in `parameter`, the value at that level in
+#' `prediction`. Each is an error that rejects the file:
+#' * a level that is not a number between 0 and 1 (0 and 1 excluded);
+#' * a level given twice for the same forecast;
+#' * fewer levels than `submissions$quantiles$min_levels` (default 9);
+#' * a level of `submissions$quantiles$required_levels` (default 0.5, the
+#'   median) missing;
+#' * values that decrease as the level increases (crossing quantiles);
+#' * a score4cast too old to score quantile forecasts.
+#'
+#' The CRPS of a quantile forecast is approximated from its levels (see
+#' `score4cast::crps_quantile()`); it has no log score.
+#'
+#' @param fc A forecast with `family = quantile`.
+#' @inheritParams config_get
+#' @return A character vector of problems (empty when there are none).
+#' @export
+quantile_problems <- function(fc, cfg) {
+  if (!score4cast_scores_quantiles()) {
+    return(paste("this challenge cannot score quantile forecasts yet (its score4cast predates",
+                 "the quantile family)"))
+  }
+  rules <- quantile_settings(cfg)
+  levels <- suppressWarnings(as.numeric(as.character(fc$parameter)))
+  bad <- is.na(levels) | levels <= 0 | levels >= 1
+  if (any(bad)) {
+    examples <- utils::head(unique(as.character(fc$parameter[bad])), 3)
+    return(paste0("quantile levels (the parameter column) must be numbers between 0 and 1, ",
+                  "not 0 or 1; found ", paste0("'", examples, "'", collapse = ", ")))
+  }
+  if (!is.numeric(fc$prediction)) return(character())
+  keys <- intersect(c("project_id", "reference_datetime", "site_id", present_positions(fc),
+                      "datetime", "variable", "duration"), names(fc))
+  # Levels to 10 decimals, so 0.1 and 0.10000000001 (a float written out) are one level.
+  required <- round(rules$required_levels, 10)
+  per_forecast <- tibble::as_tibble(fc[keys]) |>
+    dplyr::mutate(level = round(levels, 10), prediction = fc$prediction) |>
+    dplyr::arrange(.data$level) |>
+    dplyr::summarise(
+      n = dplyr::n(),
+      repeated = anyDuplicated(.data$level) > 0,
+      missing = !all(required %in% .data$level),
+      crossing = any(diff(.data$prediction) < 0, na.rm = TRUE),
+      .by = dplyr::all_of(keys)
+    )
+  problems <- character()
+  count <- function(n) paste(format(n, big.mark = ","), if (n == 1) "forecast" else "forecasts")
+  if (any(per_forecast$repeated)) {
+    problems <- c(problems, paste("a quantile level given more than once, in",
+                                  count(sum(per_forecast$repeated))))
+  }
+  few <- per_forecast$n < rules$min_levels
+  if (any(few)) {
+    problems <- c(problems, paste0("fewer than ", rules$min_levels, " quantile levels (the ",
+                                   "fewest this challenge accepts), in ", count(sum(few))))
+  }
+  if (any(per_forecast$missing)) {
+    problems <- c(problems, paste0("the required quantile level(s) ",
+                                   paste(rules$required_levels, collapse = ", "), " missing, in ",
+                                   count(sum(per_forecast$missing))))
+  }
+  if (any(per_forecast$crossing)) {
+    problems <- c(problems, paste("values that decrease as the quantile level increases, in",
+                                  count(sum(per_forecast$crossing))))
+  }
+  problems
 }
 
 #' Fill in the columns the old submission format left out

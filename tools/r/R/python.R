@@ -196,7 +196,8 @@ weather <- function(mode, sites, date, python, extra, variables) {
 #' the same formulas as the challenge's scoring (the numbers match the leaderboard's). A summary by
 #' variable and model is printed, with skill against `reference` (a model's `model_id`; give its
 #' forecast file as well) when you name one. The families `sample`/`ensemble`, `normal`,
-#' `lognormal`, `uniform`, `logistic`, `exponential` and `bernoulli` are supported.
+#' `lognormal`, `uniform`, `logistic`, `exponential`, `bernoulli` and `quantile` (the CRPS
+#' approximated from the levels; no log score) are supported.
 #'
 #' @param files The forecast files (`.csv`, `.csv.gz` or `.parquet`).
 #' @param targets The targets, an address or a path. Default: the challenge's, see [challenge_url()].

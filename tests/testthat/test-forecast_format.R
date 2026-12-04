@@ -231,3 +231,82 @@ test_that("ensemble summaries from DuckDB equal score4cast's", {
   }
   expect_setequal(names(ours), c(names(reference), "reference_date"))
 })
+
+# A quantile forecast: the hubs' 23 levels of a normal(10, 1) at each site and day.
+quantile_example <- function(levels = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99)) {
+  fc <- example_forecast(family = "sample")
+  fc <- dplyr::distinct(dplyr::select(fc, -"parameter", -"prediction"))
+  fc <- tidyr::crossing(fc, level = levels)
+  dplyr::mutate(fc, family = "quantile", parameter = as.character(.data$level),
+                prediction = stats::qnorm(.data$level, 10, 1), level = NULL)
+}
+
+test_that("a valid quantile forecast has no problems", {
+  local_mocked_bindings(score4cast_scores_quantiles = function() TRUE)
+  expect_equal(nrow(validate_forecast(quantile_example(), test_config())), 0)
+  # Nine levels, 0.1 to 0.9, is the default minimum.
+  expect_equal(nrow(validate_forecast(quantile_example(seq(0.1, 0.9, by = 0.1)), test_config())), 0)
+})
+
+test_that("quantile forecasts with bad levels are invalid", {
+  local_mocked_bindings(score4cast_scores_quantiles = function() TRUE)
+  cfg <- test_config()
+  errors <- function(fc, cfg = test_config()) {
+    p <- validate_forecast(fc, cfg)
+    p$message[p$severity == "error"]
+  }
+  fc <- quantile_example()
+  bad <- fc
+  bad$parameter[1] <- "mu"
+  expect_match(errors(bad), "must be numbers between 0 and 1.*'mu'")
+  bad$parameter[1] <- "1"
+  expect_match(errors(bad), "must be numbers between 0 and 1.*'1'")
+  # A level twice (written differently).
+  bad <- fc
+  bad$parameter[bad$parameter == "0.05"] <- "0.050"
+  bad$parameter[bad$parameter == "0.1"] <- "0.05"
+  expect_match(errors(bad), "a quantile level given more than once, in 6 forecasts")
+  # Too few levels.
+  expect_match(errors(quantile_example(c(0.05, 0.5, 0.95))),
+               "fewer than 9 quantile levels .*, in 6 forecasts")
+  # No median.
+  no_median <- quantile_example(c(0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.7, 0.8, 0.9, 0.95, 0.975))
+  expect_match(errors(no_median), "required quantile level\\(s\\) 0.5 missing, in 6 forecasts")
+  # Crossing quantiles in one forecast.
+  bad <- fc
+  bad$prediction[bad$site_id == "AAAA" & bad$datetime == min(bad$datetime) & bad$parameter == "0.99"] <- 0
+  expect_match(errors(bad), "values that decrease as the quantile level increases, in 1 forecast$")
+  # The challenge's own rules.
+  cfg$submissions$quantiles <- list(min_levels = 25, required_levels = list(0.5, 0.025))
+  expect_match(errors(fc, cfg), "fewer than 25 quantile levels")
+  cfg$submissions$quantiles <- list(min_levels = 3, required_levels = list(0.5, 0.3))
+  expect_match(errors(quantile_example(c(0.1, 0.5, 0.9)), cfg), "required quantile level\\(s\\) 0.5, 0.3 missing")
+})
+
+test_that("each depth is its own quantile forecast", {
+  local_mocked_bindings(score4cast_scores_quantiles = function() TRUE)
+  fc <- dplyr::bind_rows(dplyr::mutate(quantile_example(), z = 1),
+                         dplyr::mutate(quantile_example(), z = 5))
+  p <- validate_forecast(fc, test_config())
+  expect_false(any(grepl("more than once", p$message)))
+})
+
+test_that("quantile forecasts are refused when score4cast cannot score them", {
+  local_mocked_bindings(score4cast_scores_quantiles = function() FALSE)
+  p <- validate_forecast(quantile_example(), test_config())
+  expect_match(p$message, "cannot score quantile forecasts yet")
+})
+
+test_that("quantile forecasts are summarised and scored by score4cast", {
+  skip_if_not(score4cast_scores_quantiles(), "the installed score4cast predates the quantile family")
+  fc <- standardize_forecast(quantile_example(), test_config(), example_file_info())
+  s <- summarize_submission(fc)
+  expect_equal(nrow(s), 6)
+  expect_equal(s$median, rep(10, 6))
+  expect_equal(s$mean, rep(10, 6), tolerance = 1e-6)
+  expect_equal(s$quantile97.5, rep(stats::qnorm(0.975, 10, 1), 6))
+  scored <- score_rows(dplyr::mutate(fc, observation = 10.5))
+  expect_equal(nrow(scored), 6)
+  expect_equal(unname(scored$crps), rep(scoringRules::crps_norm(10.5, 10, 1), 6), tolerance = 0.01)
+  expect_true(all(is.na(scored$logs)))
+})

@@ -289,3 +289,50 @@ test_that("a bucket file under reforecasts/<id>/ is a reforecast of that set", {
   expect_equal(reforecast_key(c(key, "lakes-2024-03-01-m.csv", "reforecasts/x.csv")),
                c("lakes-v1", NA, NA))
 })
+
+test_that("the results are published with each batch, not only at the end of the run", {
+  published <- list()
+  local_mocked_bindings(
+    write_manifest = function(...) invisible(),
+    write_submission_results = function(cfg, results) published[[length(published) + 1]] <<- results
+  )
+  state <- new.env()
+  state$pending <- 1L
+  state$units <- list(dirty = FALSE)
+  state$record <- NULL
+  state$delete_queue <- character()
+  state$results <- list(results_row("reforecasts/s/a-2024-01-07-m.parquet", "m", "bucket", "e1",
+                                    "processed", "ok", stream = "reforecast"))
+  flush_state(list(), state)
+  expect_length(published, 1)
+  expect_equal(published[[1]]$file, "reforecasts/s/a-2024-01-07-m.parquet")
+  expect_length(state$results, 0)                 # not published twice
+  flush_state(list(), state)
+  expect_length(published, 1)
+})
+
+test_that("a run past its time budget leaves the remaining files for the next run", {
+  skip_if_not_installed("score4cast")
+  skip_if_not_installed("arrow")
+  withr::local_envvar(DRY_RUN = "true", DRY_RUN_DIR = withr::local_tempdir())
+  deleted <- mock_run()
+  cfg <- run_cfg()
+  cfg$submissions$time_budget_minutes <- 1e-9        # used up before the first file
+  incomplete <- NULL
+  local_mocked_bindings(update_repo_state = function(cfg, registry, incomplete_repos, rows) {
+    incomplete <<- incomplete_repos
+  })
+  res <- suppressMessages(run_submissions(cfg))
+  # Nothing processed, nothing deleted: the files are still there for the next run.
+  expect_false(any(res$status == "processed", na.rm = TRUE))
+  expect_length(deleted(), 0)
+  # The repository with a file left is not recorded as read.
+  expect_true("github.com/alice/forecasts" %in% incomplete)
+  problems <- function(cfg) {
+    p <- config_problems(cfg)
+    p[grepl("time_budget_minutes", paste(p$key, p$message)), ]
+  }
+  expect_equal(nrow(problems(cfg)), 0)
+  cfg$submissions$time_budget_minutes <- "soon"
+  expect_equal(nrow(problems(cfg)), 1)
+})
