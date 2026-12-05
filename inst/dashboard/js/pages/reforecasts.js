@@ -40,7 +40,7 @@ function table(headers, rows) {
 // "1 day ahead", "7 days ahead", as on the real-time leaderboard.
 const horizonLabel = (d) => `${d} day${d === 1 ? '' : 's'} ahead`;
 
-// The leaderboard shown: one variable's (its coverage and scores are measured against that variable's
+// The leaderboard shown: one variable's (its completeness and scores are measured against that variable's
 // cells only, so a model of one variable ranks fully on it) or all of the set's variables together,
 // over all reference dates or one block of the year (`periods`).
 function view(board, variable, period) {
@@ -53,7 +53,7 @@ function view(board, variable, period) {
 
 // The rows of the table, ranked as the real-time leaderboard ranks: by skill against the reference on
 // the cells both scored (by mean CRPS when there is none), once a model has `minDates` reference dates
-// (the real-time page's minimum forecast days); the others are listed below, not ranked. Coverage is
+// (the real-time page's minimum forecast days); the others are listed below, not ranked. Completeness (`coverage` in the data) is
 // shown, not ranked on: a model of some depths or sites only ranks on those. With a horizon, the
 // scores at that lead time.
 function rankRows(models, { horizon, exclude, minDates }) {
@@ -104,7 +104,7 @@ function leaderboardTable(shown, realtimeOf, ctx, state, reference) {
           h('strong', { class: 'num', style: 'width:52px;text-align:right' }, bySkill ? skill(r.skill) : num(r.crps, 3))),
         whole && bySkill ? h('div', { class: 'small muted' }, interval(m.skill_interval, skill)) : null),
       h('td', { class: 'num', title: whole ? interval(m.crps_interval, (x) => num(x, 3)) : '' }, num(r.crps, 3)),
-      h('td', { class: 'num', title: 'Share of the cells (reference date, site, depth, day) the reference models scored that this model scored' }, pct(m.coverage)),
+      h('td', { class: 'num', title: 'Share of the forecasts the reference model was scored on (each reference date, site, depth and day) that this model was scored on too' }, pct(m.coverage)),
       h('td', { class: 'num muted' }, r.rank === null ? `${integer(m.n_reference_dates)} (not ranked)` : integer(m.n_reference_dates)),
       h('td', { class: 'num' }, (m.h?.skill || []).length > 1
         ? sparkline(bySkill ? m.h.skill : m.h.crps, { label: `${bySkill ? 'Skill' : 'CRPS'} by horizon, 1 to ${m.h.h[m.h.h.length - 1]} days ahead` })
@@ -118,7 +118,7 @@ function leaderboardTable(shown, realtimeOf, ctx, state, reference) {
       h('thead', null, h('tr', null,
         h('th', { class: 'num' }, '#'), h('th', null, 'Model'), h('th', null, 'Type'),
         h('th', null, bySkill ? `Skill vs ${reference}` : 'Mean CRPS'),
-        h('th', { class: 'num' }, 'CRPS'), h('th', { class: 'num' }, 'Coverage'),
+        h('th', { class: 'num' }, 'CRPS'), h('th', { class: 'num' }, 'Completeness'),
         h('th', { class: 'num' }, 'Reference dates'), h('th', { class: 'num' }, 'By horizon'),
         h('th', null, 'Real time'), h('th', null, 'Last submitted'))),
       h('tbody', null, body)),
@@ -143,8 +143,8 @@ function packageFiles(set, files, first) {
     style: 'width:auto;display:inline-block;margin:0 6px', onChange: (e) => show(e.target.value) },
   set.reference_dates.map((d) => h('option', { value: d }, d)));
   show(first);
-  return h('div', { class: 'small' }, 'Files of the reference date', menu, ': ', links,
-    '. Or: ', h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`));
+  return h('p', { class: 'small', style: 'margin:0 0 6px' }, 'Data for one reference date: ',
+    h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`), ', or download', menu, links, '.');
 }
 
 function setCards(set, board, state, ctx) {
@@ -156,16 +156,16 @@ function setCards(set, board, state, ctx) {
   const first = set.reference_dates[0];
   const last = set.reference_dates[set.reference_dates.length - 1];
   const reference = (board && board.reference) || set.references[0];
-  const about = h('div', { class: 'card' },
-    h('h2', { style: 'font-size:24px;margin:0 0 6px' }, set.title),
-    h('p', { class: 'muted', style: 'margin:0 0 8px' },
-      `${set.reference_dates.length} reference dates from ${first} to ${last}; ${set.variables.join(', ')}; `,
-      `up to ${set.horizon} days ahead; training data cut by ${set.as_of}. `,
-      `Skill is against ${reference} run on the same data.`),
+  const title = h('h2', { style: 'font-size:24px;margin:0' }, set.title);
+  // About the set, below the leaderboard: what it covers and where its data are.
+  const details = h('div', { class: 'card' },
+    h('h3', { style: 'margin:0 0 6px' }, 'About this set'),
+    h('p', { class: 'small', style: 'margin:0 0 6px' },
+      `${set.reference_dates.length} reference dates, ${first} to ${last}: `,
+      `${set.variables.map((v) => ctx.label(v)).join(', ')}, up to ${set.horizon} days ahead.`),
     packageFiles(set, files, first),
-    results.length ? h('div', { class: 'small', style: 'margin-top:6px' },
-      'Submitted reforecasts, one file per model, reference date and submission (open a folder as a ',
-      'dataset with duckdb or arrow): ',
+    results.length ? h('details', { class: 'small' },
+      h('summary', { style: 'cursor:pointer' }, 'Everyone’s submitted reforecasts and scores (folders to open with duckdb or arrow)'),
       results.map(([kind, url]) => h('div', null, `${kind}: `, h('code', null, url)))) : null);
 
   // The filters, as on the real-time leaderboard.
@@ -196,9 +196,9 @@ function setCards(set, board, state, ctx) {
     h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Leaderboard'),
       h('span', { class: 'small muted' }, `${what} · each model’s latest submission for each reference date`)),
     state.variable === 'all' ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
-      'Coverage and scores over every variable of the set: a model of fewer variables has lower coverage here, and its scores mix fewer variables than the others’.') : null,
+      'Completeness and scores over every variable of the set: a model of fewer variables is less complete here, and its scores mix fewer variables than the others’.') : null,
     state.horizon !== null ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
-      'Skill and CRPS at this lead time only; coverage and the intervals are over all horizons.') : null,
+      'Skill and CRPS at this lead time only; completeness and the intervals are over all horizons.') : null,
     (shown.models || []).length
       ? leaderboardTable(shown, realtimeOf, ctx, state, reference)
       : h('p', { class: 'muted', style: 'padding:12px 16px' }, 'Nothing scored yet.'));
@@ -209,10 +209,10 @@ function setCards(set, board, state, ctx) {
       table(['Event', 'Model', 'CRPS', 'Skill'], eventRows))
     : null;
   const note = h('p', { class: 'small muted' },
-    'Models are ranked by skill = 1 − CRPS_model ÷ CRPS_reference on the cells both scored, as on the real-time leaderboard; a model with fewer than ', String(ctx.minForecasts), ' reference dates is listed but not ranked. Coverage is the share of the cells the reference models scored that a model scored: a model of some depths or sites only is ranked on those. ',
+    'Models are ranked by skill = 1 − CRPS_model ÷ CRPS_reference on the cells both scored, as on the real-time leaderboard; a model with fewer than ', String(ctx.minForecasts), ' reference dates is listed but not ranked. Completeness is the share of the forecasts the reference model was scored on (each reference date, site, depth and day) that a model was scored on too: 100% is the whole set; a model of some sites, depths or days only is ranked on those. ',
     'Reforecasts are a test bed. The challenge scores them, but it cannot verify how they were made: the observations they are scored on are public. ',
     'Real-time forecasts are the evaluation of record. The Real time column compares each model’s real-time skill with its reforecast skill over all reference dates, in the same months of the year.');
-  return [about, controls, leaderboard, events, note];
+  return [title, controls, leaderboard, events, details, note];
 }
 
 // What reforecasts are, and what part they play in the challenge.

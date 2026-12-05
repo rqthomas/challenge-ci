@@ -532,10 +532,10 @@ config_problems <- function(cfg) {
   horizons <- cfg$dashboard$horizons
   if (!is.null(horizons)) {
     days <- suppressWarnings(as.numeric(unlist(horizons)))
-    if (length(days) != 2 || anyNA(days) || any(days <= 0) || any(days != round(days)) ||
-          days[1] == days[2]) {
+    if (length(days) < 1 || length(days) > 6 || anyNA(days) || any(days <= 0) ||
+          any(days != round(days)) || anyDuplicated(days)) {
       add("error", "dashboard$horizons",
-          "must be two different whole numbers of days, such as [1, 7]")
+          "must be one to six different whole numbers of days, such as [1, 7, 14, 30]")
     }
   }
   strict_from <- cfg$submissions$bucket$strict_from

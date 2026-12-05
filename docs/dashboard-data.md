@@ -234,7 +234,8 @@ reforecast/<id>.json
 - `files` are folder addresses: each kind is a dataset partitioned by `reference_date`.
 - `results` are folder addresses of what models submitted: each a dataset partitioned by `model_id`,
   then `reference_date`, one file per submission.
-- `models` are each model's latest submission for each reference date, complete entries (`coverage` 1) first,
+- `models` are each model's latest submission for each reference date, complete entries (`coverage` 1, shown on the page as
+  Completeness) first,
   then by `crps`. `variables` has the same leaderboard for each of the set's variables (coverage and scores
   against that variable's cells only, so a model of one variable ranks fully on it); the top-level
   `models` and `events` are over all of the set's variables together. The page shows a variable's

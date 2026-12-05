@@ -10,6 +10,13 @@ says exactly what to change.
 
 ## Unreleased
 
+- `dashboard$horizons` takes one to six lead times (it took exactly two), for the Horizon toggle of
+  the leaderboard and the reforecast leaderboards.
+
+- Reforecasts page: the Coverage column is now Completeness, explained in plain terms; the set's
+  details (reference dates, variables, files and folders) are shortened and moved below the leaderboard,
+  with the folder addresses folded away. The data file is unchanged (`coverage`).
+
 - **A submissions run that is cancelled no longer loses its results, and a large burst no longer
   hits the job's time limit.** Submission results were published only when a run finished; a run
   stopped at GitHub's 60-minute limit (VERA, 1,267 reforecast files at once) had processed and

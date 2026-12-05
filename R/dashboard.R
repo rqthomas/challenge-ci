@@ -126,14 +126,14 @@ citations_markdown <- function(cfg) {
   paste0("- ", linked, collapse = "\n")
 }
 
-#' The two horizons of the leaderboard's horizon toggle
+#' The horizons of the leaderboard's horizon toggle
 #'
-#' `dashboard$horizons` lists two lead times, in days, for the leaderboard to be
+#' `dashboard$horizons` lists one to six lead times, in days, for the leaderboards to be
 #' restricted to (in addition to "all horizons"). A horizon of 7 keeps only the
 #' forecasts made 7 days ahead. Not set: no toggle.
 #'
 #' @inheritParams config_get
-#' @return A sorted numeric vector of the horizons: none, or two.
+#' @return A sorted numeric vector of the horizons (empty when none are set).
 #' @export
 #' @examples
 #' dashboard_horizons(list(dashboard = list(horizons = c(7, 1))))

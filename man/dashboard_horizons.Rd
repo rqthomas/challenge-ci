@@ -2,7 +2,7 @@
 % Please edit documentation in R/dashboard.R
 \name{dashboard_horizons}
 \alias{dashboard_horizons}
-\title{The two horizons of the leaderboard's horizon toggle}
+\title{The horizons of the leaderboard's horizon toggle}
 \usage{
 dashboard_horizons(cfg)
 }
@@ -10,10 +10,10 @@ dashboard_horizons(cfg)
 \item{cfg}{Configuration from \code{\link[=read_config]{read_config()}}.}
 }
 \value{
-A sorted numeric vector of the horizons: none, or two.
+A sorted numeric vector of the horizons (empty when none are set).
 }
 \description{
-\code{dashboard$horizons} lists two lead times, in days, for the leaderboard to be
+\code{dashboard$horizons} lists one to six lead times, in days, for the leaderboards to be
 restricted to (in addition to "all horizons"). A horizon of 7 keeps only the
 forecasts made 7 days ahead. Not set: no toggle.
 }

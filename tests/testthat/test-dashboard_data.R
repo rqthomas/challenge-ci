@@ -485,9 +485,11 @@ test_that("dashboard$horizons is two whole numbers of days, sorted", {
     p$message[p$severity == "error" & p$key == "dashboard$horizons"]
   }
   expect_length(errors(c(1, 7)), 0)
+  expect_length(errors(c(1, 7, 14, 30)), 0)
+  expect_length(errors(7), 0)
   expect_length(errors(NULL), 0)
-  for (bad in list(7, c(1, 7, 14), c(7, 7), c(0, 7), c(1.5, 7), c("a", "b"))) {
-    expect_match(errors(bad), "two different whole numbers", info = deparse(bad))
+  for (bad in list(1:7, c(7, 7), c(0, 7), c(1.5, 7), c("a", "b"), list())) {
+    expect_match(errors(bad), "one to six different whole numbers", info = deparse(bad))
   }
 })
 
