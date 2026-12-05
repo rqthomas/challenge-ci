@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   run:
-    uses: eco4cast/challenge-ci/.github/workflows/_reforecast.yaml@main
+    uses: rqthomas/challenge-ci/.github/workflows/_reforecast.yaml@v0.2.0-rc.6
     with:
       dry_run: ${{ inputs.dry_run || false }}
       reforecast_id: ${{ inputs.reforecast_id || '' }}
