@@ -937,7 +937,22 @@ process_reforecast_rows <- function(fc, cfg, id, model_id, warned = character(),
 #'   `reference_date` and `pub_datetime`), or `NULL` when nothing is scored yet.
 #' @export
 read_reforecast_scores <- function(cfg, id) {
-  remote <- reforecast_results_uri(cfg, id, "scores", scheme = "remote")
+  read_reforecast_results(cfg, id, "scores")
+}
+
+#' Read the forecast summaries of a reforecast set
+#'
+#' @inheritParams read_reforecast_scores
+#' @return A tibble of the summary of every forecast row (mean, median, sd and interval ends) of
+#'   every model and submission, or `NULL` when nothing is submitted yet.
+#' @export
+read_reforecast_summaries <- function(cfg, id) {
+  read_reforecast_results(cfg, id, "summaries")
+}
+
+# Every file of one kind of a set's results (`scores`, `summaries`), as one table.
+read_reforecast_results <- function(cfg, id, kind) {
+  remote <- reforecast_results_uri(cfg, id, kind, scheme = "remote")
   local <- if (is_dry_run()) file.path(dry_run_dir(), remote)
   conn <- local_duckdb()
   # A folder: duckdbfs reads every parquet file under it.
@@ -945,7 +960,7 @@ read_reforecast_scores <- function(cfg, id) {
     uri <- local
   } else {
     duckdb_connect(cfg, "main", anonymous = anonymous_reads(cfg), conn = conn)
-    uri <- reforecast_results_uri(cfg, id, "scores", scheme = "s3")
+    uri <- reforecast_results_uri(cfg, id, kind, scheme = "s3")
   }
   data <- open_dataset_if_any(uri, conn = conn, unify_schemas = TRUE)
   if (is.null(data)) return(NULL)
@@ -955,15 +970,17 @@ read_reforecast_scores <- function(cfg, id) {
 # Two sets of score rows as one.
 rbind_scores <- function(a, b) dplyr::bind_rows(a, b)
 
-# Each model's latest submission for each reference date (those published before `before`, when
-# given).
+# Each model's latest forecast of each cell (reference date, site, variable, position and time),
+# among those published before `before` when given. Per cell, not per file: a model submitted in
+# several files (shards) keeps them all, and a later submission replaces only the cells it has.
 latest_reforecast <- function(scores, before = NULL) {
   scores$pub_datetime <- lubridate::as_datetime(scores$pub_datetime)
   if (!is.null(before)) scores <- scores[scores$pub_datetime < before, ]
   scores$reference_date <- format(as.Date(lubridate::as_datetime(scores$reference_datetime)))
+  cell <- c("model_id", "reference_date", "site_id", "variable", present_positions(scores),
+            "datetime", intersect("duration", names(scores)))
   scores |>
-    dplyr::filter(.data$pub_datetime == max(.data$pub_datetime),
-                  .by = c("model_id", "reference_date"))
+    dplyr::filter(.data$pub_datetime == max(.data$pub_datetime), .by = dplyr::all_of(cell))
 }
 
 # The cells (reference date, site, position, variable, datetime) a row stands for.
@@ -977,11 +994,12 @@ reforecast_cell <- function(rows) {
 
 #' Summarise a reforecast set
 #'
-#' From each model's latest submission for each reference date: coverage (the share of the cells the
-#' reference baselines scored that the model scored too), the mean CRPS and log score (within
-#' each reference date first, then across reference dates, so a reference date with more rows does
-#' not weigh more), skill against the reference model on the cells both scored, bootstrap intervals
-#' over reference dates, and the same by horizon and by named event.
+#' From each model's latest forecast of each cell (a model submitted in several files keeps them
+#' all): coverage (the share of the cells the reference baselines scored that the model scored too),
+#' the mean CRPS and log score (within each reference date first, then across reference dates, so
+#' a reference date with more rows does not weigh more), skill against the reference model on the
+#' cells both scored, bootstrap intervals over reference dates, and the same by horizon and by named
+#' event.
 #'
 #' @param scores Rows from [read_reforecast_scores()].
 #' @param set A set from [reforecast_sets()].
@@ -1063,10 +1081,10 @@ summarize_reforecast <- function(scores, set, reference = set$references[1], bef
 #' Compare each model's reforecast skill with its real-time skill
 #'
 #' The leakage check. For a model with reforecast scores and real-time scores, the reforecast
-#' that counts is each reference date's latest submission made **before the model's first real-time
+#' that counts is the latest forecast of each cell made **before the model's first real-time
 #' forecast** (later ones could be tuned to what it saw in real time). A model that was already
 #' forecasting in real time when the set was published (its reference baselines first scored) could
-#' not have done that, so for it each reference date's **first** submission counts instead (later
+#' not have done that, so for it the **first** forecast of each cell counts instead (later
 #' ones could be tuned to the reforecast and real-time scores it had seen). Its skill against the
 #' reference, with the bootstrap interval over reference dates, is compared with the model's
 #' real-time skill against the same model, on the set's variables and sites, at matched horizons,
@@ -1116,12 +1134,14 @@ reforecast_flags <- function(scores, realtime, set, reference = set$references[1
     first <- min(mine$pub_datetime)
     theirs <- scores[scores$model_id == m, ]
     theirs$pub_datetime <- lubridate::as_datetime(theirs$pub_datetime)
-    # Live before the set existed: each reference date's first submission. Otherwise the ones from
-    # before it went live. The references' count whatever their date.
+    # Live before the set existed: each cell's first forecast (a model submitted in shards keeps
+    # every shard). Otherwise the ones from before it went live. The references' count whatever
+    # their date.
     first_submission <- !is.na(published) && first < published
     own <- if (first_submission) {
-      day <- format(as.Date(lubridate::as_datetime(theirs$reference_datetime)))
-      theirs[theirs$pub_datetime == stats::ave(as.numeric(theirs$pub_datetime), day, FUN = min), ]
+      cell <- c("reference_datetime", "site_id", "variable", present_positions(theirs), "datetime")
+      dplyr::filter(theirs, .data$pub_datetime == min(.data$pub_datetime),
+                    .by = dplyr::all_of(cell))
     } else {
       theirs[theirs$pub_datetime < first, ]
     }
@@ -1162,6 +1182,10 @@ stage_reforecasts <- function(cfg, inputs) {
       cli::cli_warn("Reforecast {set$id}: could not read the scores: {conditionMessage(e)}")
       NULL
     })
+    summaries <- tryCatch(read_reforecast_summaries(cfg, set$id), error = function(e) {
+      cli::cli_warn("Reforecast {set$id}: could not read the summaries: {conditionMessage(e)}")
+      NULL
+    })
     realtime <- NULL
     if (!is.null(scores) && nrow(scores) > 0) {
       models <- unique(c(scores$model_id, set$references))
@@ -1176,7 +1200,7 @@ stage_reforecasts <- function(cfg, inputs) {
         purrr::compact() |>
         purrr::list_rbind()
     }
-    list(set = set, scores = scores, realtime = realtime)
+    list(set = set, scores = scores, summaries = summaries, realtime = realtime)
   })
 }
 
@@ -1263,9 +1287,31 @@ reforecast_periods <- function(scores, set) {
   purrr::compact(periods)
 }
 
+# The leaderboard of each position (depth, grid cell) of one variable's scores, when they have
+# more than one: the same summary on that position's rows only (completeness against
+# the reference models' cells there), each with the data contract's `key`, `label` (with the sites
+# the position is at) and `position`, and its `periods`.
+reforecast_position_boards <- function(scores, realtime, set) {
+  columns <- present_positions(scores)
+  if (length(columns) == 0) return(NULL)
+  found <- position_rows(list(scores), columns)
+  if (length(found) < 2) return(NULL)
+  purrr::map(found, function(pos) {
+    at <- rows_at(scores, pos)
+    rt <- if (!is.null(realtime) && nrow(realtime) > 0) rows_at(realtime, pos)
+    entry <- position_entry(pos)
+    sites <- sort(unique(at$site_id))
+    entry$label <- paste0(entry$label, " (", paste(sites, collapse = ", "), ")")
+    entry$sites <- as.list(sites)
+    c(entry, reforecast_board(at, rt, set),
+      purrr::compact(list(periods = reforecast_periods(at, set))))
+  })
+}
+
 # data/reforecast/<id>.json: the leaderboard of each variable (coverage, scores and the real-time
 # comparison of a variable measured against that variable's cells only, so a model of one variable
-# ranks fully on it), and of all the set's variables together.
+# ranks fully on it; and of each of its positions, see reforecast_position_boards()), and of all
+# the set's variables together.
 reforecast_set_json <- function(cfg, staged, now) {
   set <- staged$set
   scores <- staged$scores
@@ -1280,10 +1326,105 @@ reforecast_set_json <- function(cfg, staged, now) {
     rt <- if (!is.null(realtime) && nrow(realtime) > 0) realtime[realtime$variable == v, ]
     mine <- scores[scores$variable == v, ]
     c(list(variable = v), reforecast_board(mine, rt, set),
-      purrr::compact(list(periods = reforecast_periods(mine, set))))
+      purrr::compact(list(periods = reforecast_periods(mine, set),
+                          positions = reforecast_position_boards(mine, rt, set))))
   })
   c(base, reforecast_board(scores, realtime, set),
     purrr::compact(list(periods = reforecast_periods(scores, set))), list(variables = by_variable))
+}
+
+# The reforecast explorer --------------------------------------------------------------------------
+
+# Its files: one per variable, site and reference date,
+# data/reforecast/<id>/<variable>__<site>__<date>.json, so a page loads only the date it shows.
+reforecast_explorer_path <- function(id, variable, site_id, reference_date) {
+  name <- paste(dashboard_slug(variable), dashboard_slug(site_id), format(as.Date(reference_date)),
+                sep = "__")
+  file.path(dashboard_slug(id), paste0(name, ".json"))
+}
+
+# The observations of a set, from its scores (every scored row has the observation it was scored
+# on): one row per variable, site, position and time.
+reforecast_observations <- function(scores) {
+  if (is.null(scores) || nrow(scores) == 0) return(NULL)
+  keys <- c("variable", "site_id", present_positions(scores), "datetime")
+  scores[!is.na(scores$observation), c(keys, "observation")] |>
+    dplyr::distinct(dplyr::across(dplyr::all_of(keys)), .keep_all = TRUE) |>
+    dplyr::arrange(.data$datetime)
+}
+
+# One reference date's forecasts at one variable and site (and position) in the explorer's shape:
+# per model, the median and the 95% interval at each day, as offsets from the reference date (days),
+# and the observations from 30 days before the reference date to the end of the forecasts.
+reforecast_explorer_payload <- function(rows, obs, reference) {
+  rows <- dplyr::arrange(rows, .data$model_id, .data$datetime)
+  days <- function(t) as.numeric(difftime(lubridate::as_datetime(t), reference, units = "days"))
+  models <- purrr::map(split(rows, rows$model_id), function(m) {
+    m <- m[thin_index(nrow(m)), ]
+    list(d = jarr(days(m$datetime), 5), m = jarr(m$median, 4), l = jarr(m$`quantile02.5`, 4),
+         u = jarr(m$`quantile97.5`, 4))
+  })
+  last <- max(lubridate::as_datetime(rows$datetime))
+  t <- character()
+  v <- numeric()
+  if (!is.null(obs)) {
+    when <- lubridate::as_datetime(obs$datetime)
+    obs <- obs[when >= reference - 30 * 86400 & when <= last, ]
+    t <- format_utc(obs$datetime)
+    v <- obs$observation
+  }
+  list(obs = list(t = jarr(t), v = jarr(v, 5)), models = models)
+}
+
+# The explorer file of one variable, site and reference date; with positions (depths, grid cells),
+# one entry per position, the top-level forecasts and observations being the first's (as the
+# forecast explorer's files).
+reforecast_explorer_json <- function(set, variable, site_id, reference_date, rows, obs, now) {
+  reference <- lubridate::as_datetime(as.character(reference_date))
+  head <- list(schema = dashboard_data_schema, id = set$id, variable = variable, site_id = site_id,
+               reference_date = format(as.Date(reference_date)))
+  columns <- present_positions(rows)
+  found <- if (length(columns) > 0) position_rows(list(rows), columns) else list()
+  if (length(found) == 0) {
+    payload <- reforecast_explorer_payload(rows, obs, reference)
+    return(c(head, payload, list(updated = format_utc(now))))
+  }
+  entries <- purrr::map(found, function(pos) {
+    here <- if (!is.null(obs)) rows_at(obs, pos)
+    c(position_entry(pos), reforecast_explorer_payload(rows_at(rows, pos), here, reference))
+  })
+  c(head, entries[[1]][c("obs", "models")], list(positions = entries, updated = format_utc(now)))
+}
+
+# Write the explorer files of a set (each model's latest forecast of each cell), and
+# return what the page may ask for: per variable, its sites and their reference dates.
+write_reforecast_explorer <- function(staged, out_dir, now) {
+  set <- staged$set
+  summaries <- staged$summaries
+  if (is.null(summaries) || nrow(summaries) == 0) return(NULL)
+  rows <- latest_reforecast(summaries)
+  rows <- rows[rows$variable %in% set$variables & !is.na(rows$median), ]
+  observations <- reforecast_observations(staged$scores)
+  index <- list()
+  for (v in intersect(set$variables, unique(rows$variable))) {
+    sites <- list()
+    for (site in sort(unique(rows$site_id[rows$variable == v]))) {
+      here <- rows[rows$variable == v & rows$site_id == site, ]
+      obs <- if (!is.null(observations)) {
+        observations[observations$variable == v & observations$site_id == site, ]
+      }
+      dates <- sort(unique(here$reference_date))
+      for (d in dates) {
+        file <- file.path(out_dir, "reforecast", reforecast_explorer_path(set$id, v, site, d))
+        at <- here[here$reference_date == d, ]
+        json <- reforecast_explorer_json(set, v, site, d, at, obs, now)
+        write_dashboard_json(json, file)
+      }
+      sites[[site]] <- as.list(dates)
+    }
+    index[[length(index) + 1]] <- list(variable = v, sites = sites)
+  }
+  index
 }
 
 # Write the reforecast files of the dashboard's data folder.
@@ -1293,7 +1434,13 @@ write_reforecast_data <- function(cfg, out_dir, staged, now) {
                        file.path(out_dir, "reforecasts.json"))
   for (s in staged) {
     file <- paste0(dashboard_slug(s$set$id), ".json")
-    write_dashboard_json(reforecast_set_json(cfg, s, now), file.path(out_dir, "reforecast", file))
+    board <- reforecast_set_json(cfg, s, now)
+    explorer <- tryCatch(write_reforecast_explorer(s, out_dir, now), error = function(e) {
+      cli::cli_warn("Reforecast {s$set$id}: could not write the explorer: {conditionMessage(e)}")
+      NULL
+    })
+    if (length(explorer) > 0) board$explorer <- explorer
+    write_dashboard_json(board, file.path(out_dir, "reforecast", file))
   }
   invisible(out_dir)
 }

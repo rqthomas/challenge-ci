@@ -417,6 +417,87 @@ test_that("the leaderboard is broken down by variable, so a model of one variabl
   expect_false("temp-only" %in% vapply(oxygen$models, `[[`, "", "model_id"))
 })
 
+test_that("a model submitted in shards keeps every shard; a resubmission replaces the cells it has", {
+  row <- function(site, pub, crps = 1) {
+    tibble::tibble(model_id = "m", site_id = site, variable = "temperature",
+                   reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                   datetime = as.POSIXct("2024-02-02", tz = "UTC"), crps = crps,
+                   pub_datetime = as.POSIXct(pub, tz = "UTC"))
+  }
+  # Two shards (different sites, published minutes apart), then site A again.
+  rows <- dplyr::bind_rows(row("A", "2026-01-01 10:00", 3), row("B", "2026-01-01 10:05"),
+                           row("A", "2026-01-02 10:00", 2))
+  kept <- latest_reforecast(rows)
+  expect_setequal(kept$site_id, c("A", "B"))
+  expect_equal(kept$crps[kept$site_id == "A"], 2)
+  # Before the resubmission: both shards as they were.
+  early <- latest_reforecast(rows, before = as.POSIXct("2026-01-02", tz = "UTC"))
+  expect_equal(early$crps[early$site_id == "A"], 3)
+})
+
+test_that("the reforecast plot has a file per variable, site and reference date", {
+  set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
+  summary <- function(model, site, z, pub, median) {
+    tibble::tibble(model_id = model, site_id = site, variable = "temperature", z = z,
+                   z_ref = "depth_m", reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                   datetime = as.POSIXct("2024-02-01", tz = "UTC") + 86400 * 1:3,
+                   median = median, mean = median, `quantile02.5` = median - 1,
+                   `quantile97.5` = median + 1, pub_datetime = as.POSIXct(pub, tz = "UTC"))
+  }
+  summaries <- dplyr::bind_rows(summary("m", "AAAA", 1, "2026-01-01", 5),
+                                summary("m", "AAAA", 8, "2026-01-01 00:05", 4),
+                                summary("old", "AAAA", 1, "2026-01-01", 9),
+                                summary("old", "AAAA", 1, "2026-01-02", 6))
+  scores <- dplyr::mutate(summary("climatology", "AAAA", 1, "2026-01-01", 5), observation = 5.5,
+                          crps = 1)
+  out <- withr::local_tempdir()
+  index <- write_reforecast_explorer(list(set = set, summaries = summaries, scores = scores),
+                                     out, as.POSIXct("2026-12-01", tz = "UTC"))
+  expect_equal(index[[1]]$variable, "temperature")
+  expect_equal(index[[1]]$sites$AAAA, list("2024-02-01"))
+  file <- file.path(out, "reforecast", "lakes-v1", "temperature__AAAA__2024-02-01.json")
+  json <- jsonlite::read_json(file)
+  expect_equal(vapply(json$positions, `[[`, "", "key"), c("z=1;z_ref=depth_m", "z=8;z_ref=depth_m"))
+  at1 <- json$positions[[1]]
+  expect_setequal(names(at1$models), c("m", "old"))
+  expect_equal(unlist(at1$models$old$m), c(6, 6, 6))            # its latest submission
+  expect_equal(unlist(at1$models$m$d), c(1, 2, 3))               # days after the reference date
+  expect_equal(unlist(at1$models$m$l), c(4, 4, 4))
+  expect_equal(unlist(at1$obs$v), c(5.5, 5.5, 5.5))
+  expect_length(json$positions[[2]]$obs$v, 0)                    # nothing observed at 8 m
+  expect_equal(names(json$positions[[2]]$models), "m")           # the shard with 8 m
+})
+
+test_that("a variable at more than one position has a leaderboard for each position", {
+  set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
+  cell <- function(model, site, z, day, crps) {
+    tibble::tibble(model_id = model, site_id = site, variable = "temperature", z = z,
+                   z_ref = "depth_m", reference_datetime = as.POSIXct("2024-02-01", tz = "UTC"),
+                   datetime = as.POSIXct("2024-02-01", tz = "UTC") + 86400 * day, crps = crps,
+                   logs = 1, pub_datetime = as.POSIXct("2026-01-01", tz = "UTC"))
+  }
+  scores <- dplyr::bind_rows(
+    cell("climatology", "AAAA", 1, 1:2, 2), cell("climatology", "AAAA", 8, 1:2, 2),
+    cell("climatology", "BBBB", 1, 1:2, 2),
+    cell("surface", "AAAA", 1, 1:2, 1), cell("surface", "BBBB", 1, 1:2, 3))
+  board <- reforecast_set_json(list(), list(set = set, scores = scores, realtime = NULL),
+                               as.POSIXct("2026-12-01", tz = "UTC"))
+  positions <- board$variables[[1]]$positions
+  expect_equal(vapply(positions, `[[`, "", "key"), c("z=1;z_ref=depth_m", "z=8;z_ref=depth_m"))
+  expect_equal(positions[[1]]$label, "1 m deep (AAAA, BBBB)")
+  expect_equal(positions[[2]]$label, "8 m deep (AAAA)")
+  model <- function(models, id) models[[which(vapply(models, `[[`, "", "model_id") == id)]]
+  # At 1 m the surface model has every cell; over all positions it misses the 8 m ones.
+  expect_equal(model(positions[[1]]$models, "surface")$coverage, 1)
+  expect_equal(model(board$variables[[1]]$models, "surface")$coverage, 4 / 6, tolerance = 1e-3)
+  expect_equal(model(positions[[1]]$models, "surface")$crps, 2)
+  expect_false("surface" %in% vapply(positions[[2]]$models, `[[`, "", "model_id"))
+  # One position only: no breakdown.
+  one <- reforecast_set_json(list(), list(set = set, scores = scores[scores$z == 1, ], realtime = NULL),
+                             as.POSIXct("2026-12-01", tz = "UTC"))
+  expect_null(one$variables[[1]]$positions)
+})
+
 test_that("a set over more than one block of the year has a leaderboard for each block", {
   set <- reforecast_sets(reforecast_cfg())[["lakes-v1"]]
   set$reference_dates <- as.Date(c("2024-01-07", "2024-07-07"))

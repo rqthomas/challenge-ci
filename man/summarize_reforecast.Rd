@@ -30,9 +30,10 @@ summarize_reforecast(
 A list with \code{models} (one row per model), \code{horizon} and \code{events}.
 }
 \description{
-From each model's latest submission for each reference date: coverage (the share of the cells the
-reference baselines scored that the model scored too), the mean CRPS and log score (within
-each reference date first, then across reference dates, so a reference date with more rows does
-not weigh more), skill against the reference model on the cells both scored, bootstrap intervals
-over reference dates, and the same by horizon and by named event.
+From each model's latest forecast of each cell (a model submitted in several files keeps them
+all): coverage (the share of the cells the reference baselines scored that the model scored too),
+the mean CRPS and log score (within each reference date first, then across reference dates, so
+a reference date with more rows does not weigh more), skill against the reference model on the
+cells both scored, bootstrap intervals over reference dates, and the same by horizon and by named
+event.
 }

@@ -38,10 +38,10 @@ with \code{reforecast_after_live}.
 }
 \description{
 The leakage check. For a model with reforecast scores and real-time scores, the reforecast
-that counts is each reference date's latest submission made \strong{before the model's first real-time
+that counts is the latest forecast of each cell made \strong{before the model's first real-time
 forecast} (later ones could be tuned to what it saw in real time). A model that was already
 forecasting in real time when the set was published (its reference baselines first scored) could
-not have done that, so for it each reference date's \strong{first} submission counts instead (later
+not have done that, so for it the \strong{first} forecast of each cell counts instead (later
 ones could be tuned to the reforecast and real-time scores it had seen). Its skill against the
 reference, with the bootstrap interval over reference dates, is compared with the model's
 real-time skill against the same model, on the set's variables and sites, at matched horizons,

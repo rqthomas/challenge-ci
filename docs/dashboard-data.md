@@ -228,18 +228,35 @@ reforecast/<id>.json
                              realtime {skill, dates, reforecast_skill, reforecast_interval[2], flag, status, basis}},
                    events[] {event, model_id, crps, skill},
                    periods[] {period, months[], models[] (as above, without realtime)},
-                   variables[] {variable, models[] (as above), events[], periods[]}
+                   variables[] {variable, models[] (as above), events[], periods[],
+                                positions[] {key, label, position, sites[], models[], events[], periods[]}},
+                   explorer[] {variable, sites {<site_id>: [reference dates]}}
+
+reforecast/<id>/<variable>__<site>__<reference date>.json    the plot of one reference date
+                   id, variable, site_id, reference_date, updated,
+                   obs {t[], v[]}, models {<model_id>: {d[], m[], l[], u[]}},
+                   positions[] {key, label, position, obs, models}
 ```
 
 - `files` are folder addresses: each kind is a dataset partitioned by `reference_date`.
 - `results` are folder addresses of what models submitted: each a dataset partitioned by `model_id`,
   then `reference_date`, one file per submission.
-- `models` are each model's latest submission for each reference date, complete entries (`coverage` 1, shown on the page as
+- `models` are each model's latest forecast of each cell (reference date, site, position, time: a model
+  submitted in several files, such as shards, keeps them all), complete entries (`coverage` 1, shown on the page as
   Completeness) first,
   then by `crps`. `variables` has the same leaderboard for each of the set's variables (coverage and scores
   against that variable's cells only, so a model of one variable ranks fully on it); the top-level
   `models` and `events` are over all of the set's variables together. The page shows a variable's
   leaderboard, the first by default, with "All variables" as a choice. Intervals are 95% bootstrap intervals over reference dates.
+- `explorer` lists the plot files there are. Each holds every model's latest forecast of each cell
+  of one reference date: `d` days after the reference date, `m` the median, `l` and `u` the 2.5% and
+  97.5% quantiles (from the summaries), and the observations the forecasts were scored on (`obs`, from
+  the scores) from 30 days before the reference date; per position when there are positions, as the
+  forecast explorer's files. The page shows the leaderboard's variable and position.
+- `positions` (a variable's, when its scores are at more than one position: depth, grid cell) are
+  the same leaderboard on one position's rows; `key`, `label` and `position` as in the forecast files,
+  the label ending with the sites the position is at (e.g. `1.6 m deep (fcre)`). The page offers them
+  as a Position filter, with "All positions", once a variable is chosen.
 - `periods` are the same leaderboard on the reference dates in one three-month block of the year
   (`Dec–Feb`, `Mar–May`, `Jun–Aug`, `Sep–Nov`, named by month so they read the same in either
   hemisphere), present when the set's reference dates fall in more than one block. The page's

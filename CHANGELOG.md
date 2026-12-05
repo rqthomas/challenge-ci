@@ -10,6 +10,18 @@ says exactly what to change.
 
 ## Unreleased
 
+- Reforecasts page: a plot of one reference date's reforecasts, as on the forecast explorer (each
+  model's median and 95% interval with the observations), by site, reference date and position; one
+  data file per variable, site and reference date (`data/reforecast/<id>/`). New
+  `read_reforecast_summaries()`.
+- Reforecasts: a model's latest forecast is taken per cell (reference date, site, position, time), not
+  per file. A model submitted in several files for a reference date (shards) was counted on one of them
+  only, which lowered its completeness and changed its scores; the real-time comparison's "first
+  submission" is per cell too.
+
+- Reforecasts page: a Position filter (depth, grid cell) for a variable whose reforecasts are at
+  more than one position; `data/reforecast/<id>.json` gains `variables[].positions`.
+
 - `dashboard$horizons` takes one to six lead times (it took exactly two), for the Horizon toggle of
   the leaderboard and the reforecast leaderboards.
 

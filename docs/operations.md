@@ -776,8 +776,9 @@ horizon, and is scored on the spot against the eval files (`store_reforecast()`)
 summaries file (mean, median, sd and interval ends of every row, as real time's) and one scores file (the
 rows with an observation) per model, reference date and submission, in `<forecasts_bucket>-reforecast/`,
 `<summaries_bucket>-reforecast/` (`<forecasts_bucket>-reforecast-summaries/` when the summaries are in the
-forecasts bucket, as by default) and `<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest submission for
-each reference date, and every one is kept. Reforecasts are not first-version-wins and use no units record. The
+forecasts bucket, as by default) and `<scores_bucket>-reforecast/`. Nothing is replaced: the summary uses each model's latest forecast of
+each cell (reference date, site, position, time; a model submitted in several files, such as shards, keeps them
+all), and every submission is kept. Reforecasts are not first-version-wins and use no units record. The
 submission results have `stream: reforecast`.
 
 Through the bucket (for models registered with `location: bucket`, such as the organizers' own): a key
@@ -790,9 +791,9 @@ reforecast is for a past date by design), nor the old-format exemption.
 share of the cells the reference models scored that a model scored), mean CRPS and log score per reference date
 and then across reference dates, skill against the first reference on the cells both scored, bootstrap intervals
 over reference dates, by horizon and by event. **The flag** (`reforecast_flags()`): for a model also forecasting
-in real time, the reforecast that counts is its latest submission for each reference date made *before its first
+in real time, the reforecast that counts is its latest forecast of each cell made *before its first
 real-time forecast*, or, for a model already forecasting in real time when the set was published (its
-reference baselines first scored), its *first* submission for each reference date; its real-time skill
+reference baselines first scored), its *first* forecast of each cell; its real-time skill
 against the same reference, in the months of the year of the reference dates, at the set's horizons, is
 compared with the reforecast skill's interval once it has 30 real-time reference dates. A model whose
 reforecasts all came after it went live, for a set published before that, is not compared

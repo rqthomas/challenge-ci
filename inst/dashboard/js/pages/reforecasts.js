@@ -1,14 +1,14 @@
 // Reforecasts: forecasts made now for past dates, with only the data and weather forecasts that
 // existed on each date. A test bed before real time. Per set: its files, the leaderboard (each
-// model's latest submission for each reference date), events, and the check against real time (a model
+// model's latest forecast of each cell), the forecasts of one reference date, events, and the check against real time (a model
 // whose real-time skill falls below its reforecast skill is flagged).
 
 import { h, mount, safeUrl } from '../dom.js';
 import * as data from '../data.js';
-import { boot, chips, empty, typePill } from '../common.js';
+import { boot, chips, empty, typePill, positionSelect } from '../common.js';
 import { readState, writeState, remembered } from '../state.js';
-import { sparkline } from '../chart.js';
-import { skill, num, integer } from '../fmt.js';
+import { sparkline, forecastChart, SERIES_COLORS } from '../chart.js';
+import { skill, num, integer, dayYear, MS_DAY } from '../fmt.js';
 
 const pct = (x) => (x === null || x === undefined ? '–' : `${Math.round(x * 100)}%`);
 const interval = (pair, f) => (pair && pair.length === 2 && pair[0] !== null ? `${f(pair[0])} to ${f(pair[1])}` : '');
@@ -43,9 +43,12 @@ const horizonLabel = (d) => `${d} day${d === 1 ? '' : 's'} ahead`;
 // The leaderboard shown: one variable's (its completeness and scores are measured against that variable's
 // cells only, so a model of one variable ranks fully on it) or all of the set's variables together,
 // over all reference dates or one block of the year (`periods`).
-function view(board, variable, period) {
+// A variable with more than one position (depth, grid cell) also has a leaderboard per position
+// (`positions`, each with its own periods); `position` is one's key, or null for all of them.
+function view(board, variable, period, position = null) {
   if (!board) return {};
-  const shown = variable === 'all' ? board : (board.variables || []).find((v) => v.variable === variable) || {};
+  let shown = variable === 'all' ? board : (board.variables || []).find((v) => v.variable === variable) || {};
+  if (position !== null) shown = (shown.positions || []).find((p) => p.key === position) || shown;
   if (period === 'all') return shown;
   const part = (shown.periods || []).find((p) => p.period === period);
   return part ? { ...part, events: [], whole: shown } : shown;
@@ -147,9 +150,105 @@ function packageFiles(set, files, first) {
     h('code', null, `challenge reforecast get ${set.id} --reference-date ${first}`), ', or download', menu, links, '.');
 }
 
+// The positions of a variable: buttons when there are a few, else a menu (a reservoir's profile
+// has a dozen depths). null is all of them.
+function positionChoice(positions, selected, onChange) {
+  const options = [{ value: null, label: 'All positions' }, ...positions.map((p) => ({ value: p.key, label: p.label }))];
+  if (positions.length <= 6) return chips(options, selected, onChange);
+  return h('select', { class: 'select', 'aria-label': 'Position', style: 'width:auto',
+    onChange: (e) => onChange(e.target.value === '' ? null : e.target.value) },
+  options.map((o) => {
+    const opt = h('option', { value: o.value ?? '' }, o.label);
+    if (o.value === selected) opt.selected = true;
+    return opt;
+  }));
+}
+
+// The forecasts of one reference date, as on the forecast explorer: each model's median and 95%
+// interval, with what was observed. Follows the leaderboard's variable and position; its own site,
+// reference date and models. Its data are one file per variable, site and reference date
+// (`explorer` in the set's file lists what there is).
+function explorerCard(set, board, state, ctx) {
+  const card = h('div', { class: 'card' });
+  const index = (board && board.explorer) || [];
+  if (!index.length) return null;
+  const entry = index.find((e) => e.variable === state.variable) || index[0];
+  const sites = Object.keys(entry.sites || {});
+  const ex = state.explorer;
+  // A position chosen on the leaderboard is at some sites only: show one of them.
+  const chosen = (view(board, entry.variable, 'all').positions || []).find((p) => p.key === state.position);
+  if (chosen && state.position !== ex.followed && !(chosen.sites || []).includes(ex.site)) ex.site = (chosen.sites || [])[0];
+  if (!sites.includes(ex.site)) ex.site = sites[0];
+  const dates = entry.sites[ex.site] || [];
+  if (!dates.includes(ex.date)) ex.date = dates[0];
+
+  // The default models: the leaderboard's top two and the reference model.
+  const ranked = (view(board, entry.variable, 'all').models || []).filter((m) => !m.reference)
+    .sort((a, b) => (b.skill ?? -1e9) - (a.skill ?? -1e9)).map((m) => m.model_id);
+  const reference = (board && board.reference) || set.references[0];
+
+  async function draw() {
+    const whole = await data.reforecastForecast(set.id, entry.variable, ex.site, ex.date);
+    const positions = whole?.positions || [];
+    // A position chosen on the leaderboard is followed (until one is chosen here); else the one
+    // chosen here, else the first.
+    if (state.position && state.position !== ex.followed) { ex.position = state.position; ex.followed = state.position; }
+    const file = positions.length ? (positions.find((p) => p.key === ex.position) || positions[0]) : whole;
+    if (positions.length) ex.position = file.key;
+    const models = Object.keys(file?.models || {}).sort();
+    if (!ex.selected || !ex.selected.some((m) => models.includes(m))) {
+      ex.selected = [...ranked.filter((m) => models.includes(m)).slice(0, 2), ...(models.includes(reference) ? [reference] : [])];
+    }
+    ex.selected = ex.selected.filter((m) => models.includes(m)).slice(0, SERIES_COLORS.length);
+    const referenceTime = Date.parse(`${ex.date}T00:00:00Z`);
+    const series = ex.selected.map((id, i) => {
+      const m = file.models[id];
+      return { id, color: SERIES_COLORS[i], points: m.d.map((x, k) => ({ x, m: m.m[k], l: m.l[k], u: m.u[k] })) };
+    });
+    const maxDay = Math.max(1, ...series.flatMap((s) => s.points.map((p) => p.x)));
+    const obs = (file?.obs?.t || []).map((t, i) => ({ x: (Date.parse(t) - referenceTime) / MS_DAY, y: file.obs.v[i] }))
+      .filter((o) => o.x >= -30 && o.x <= maxDay && Number.isFinite(o.y));
+    const toggle = (m) => {
+      const on = ex.selected.includes(m);
+      if (on) ex.selected = ex.selected.filter((x) => x !== m);
+      else if (ex.selected.length < SERIES_COLORS.length) ex.selected = [...ex.selected, m];
+      draw();
+    };
+    const field = (label, control) => h('div', null, h('span', { class: 'field-label' }, label), control);
+    mount(card,
+      h('div', { class: 'card-head', style: 'padding:0 0 8px' },
+        h('h3', { style: 'margin:0' }, 'Reforecasts of one reference date'),
+        h('span', { class: 'small muted' }, `${ctx.label(entry.variable)} at ${ex.site}${file?.label ? `, ${file.label}` : ''} · median with 95% interval`)),
+      h('section', { class: 'filters', 'aria-label': 'Reforecast plot' },
+        sites.length > 1 ? field('Site', chips(sites.map((x) => ({ value: x, label: x })), ex.site, (x) => { ex.site = x; ctx.redraw(); })) : null,
+        field('Reference date', h('select', { class: 'select', 'aria-label': 'Reference date', style: 'width:auto',
+          onChange: (e) => { ex.date = e.target.value; draw(); } },
+        dates.map((d) => { const o = h('option', { value: d }, d); if (d === ex.date) o.selected = true; return o; }))),
+        positions.length > 1 ? positionSelect(positions, file.key, (k) => { ex.position = k; draw(); }, { id: 'reforecast-position' }) : null),
+      !file ? empty('No reforecasts for this reference date.')
+        : series.length ? forecastChart({ series, obs, reference: referenceTime, label: `Reforecasts of ${ctx.label(entry.variable)} at ${ex.site}, ${ex.date}` })
+          : empty('Switch on a model to see its reforecast.'),
+      h('div', { class: 'legend' },
+        h('span', null, h('span', { class: 'swatch', style: 'background:var(--ink);border-radius:50%;width:8px;height:8px' }), 'observed'),
+        series.map((x) => h('span', null, h('span', { class: 'swatch', style: `background:${x.color}` }), x.id))),
+      h('div', { class: 'small muted', style: 'margin:8px 0 4px' }, `Models (up to ${SERIES_COLORS.length})`),
+      h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px' }, models.map((m) => {
+        const i = ex.selected.indexOf(m);
+        return h('button', { type: 'button', class: 'model-toggle', style: 'width:auto', 'aria-pressed': String(i >= 0), onClick: () => toggle(m) },
+          h('span', { class: 'swatch', style: i >= 0 ? `background:${SERIES_COLORS[i]}` : 'border:2px solid var(--line)' }),
+          h('span', { class: 'name' }, m));
+      })),
+      h('div', { class: 'small muted', style: 'margin-top:8px' },
+        `Each model’s latest reforecast made ${dayYear(referenceTime)}, from the data known then; the observations are those it was scored on.`));
+  }
+  draw();
+  return card;
+}
+
 function setCards(set, board, state, ctx) {
-  const shown = view(board, state.variable, state.period);
-  const whole = view(board, state.variable, 'all');
+  const shown = view(board, state.variable, state.period, state.position);
+  const whole = view(board, state.variable, 'all', state.position);
+  const positions = state.variable === 'all' ? [] : (view(board, state.variable, 'all').positions || []);
   const realtimeOf = (id) => (whole.models || []).find((m) => m.model_id === id)?.realtime;
   const files = Object.entries(set.files || {});
   const results = Object.entries(set.results || {});
@@ -176,6 +275,7 @@ function setCards(set, board, state, ctx) {
   const field = (label, control) => h('div', null, h('span', { class: 'field-label' }, label), control);
   const controls = h('section', { class: 'filters', 'aria-label': 'Filters' },
     variables.length > 1 ? field('Variable', chips(variables, state.variable, (v) => ctx.set({ variable: v }))) : null,
+    positions.length ? field('Position', positionChoice(positions, state.position, (p) => ctx.set({ position: p }))) : null,
     periods.length ? field('Reference dates', chips([{ value: 'all', label: 'All' }, ...periods.map((p) => ({ value: p, label: p }))],
       state.period, (p) => ctx.set({ period: p }))) : null,
     horizons.length ? field('Horizon', chips([{ value: null, label: 'All horizons' }, ...horizons.map((d) => ({ value: d, label: horizonLabel(d) }))],
@@ -189,12 +289,14 @@ function setCards(set, board, state, ctx) {
       }),
       h('datalist', { id: 'reforecast-model-ids' }, (whole.models || []).filter((m) => !m.reference).map((m) => h('option', { value: m.model_id })))));
 
+  const where = positions.find((p) => p.key === state.position);
   const what = [state.variable === 'all' ? 'all variables' : ctx.label(state.variable),
+    ...(where ? [where.label] : []),
     state.period === 'all' ? 'all reference dates' : `reference dates in ${state.period}`,
     state.horizon === null ? 'all horizons' : horizonLabel(state.horizon)].join(' · ');
   const leaderboard = h('div', { class: 'card flush' },
     h('div', { class: 'card-head' }, h('h3', { style: 'margin:0' }, 'Leaderboard'),
-      h('span', { class: 'small muted' }, `${what} · each model’s latest submission for each reference date`)),
+      h('span', { class: 'small muted' }, `${what} · each model’s latest forecast of each day`)),
     state.variable === 'all' ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
       'Completeness and scores over every variable of the set: a model of fewer variables is less complete here, and its scores mix fewer variables than the others’.') : null,
     state.horizon !== null ? h('p', { class: 'small muted', style: 'padding:0 16px;margin:0 0 8px' },
@@ -212,7 +314,7 @@ function setCards(set, board, state, ctx) {
     'Models are ranked by skill = 1 − CRPS_model ÷ CRPS_reference on the cells both scored, as on the real-time leaderboard; a model with fewer than ', String(ctx.minForecasts), ' reference dates is listed but not ranked. Completeness is the share of the forecasts the reference model was scored on (each reference date, site, depth and day) that a model was scored on too: 100% is the whole set; a model of some sites, depths or days only is ranked on those. ',
     'Reforecasts are a test bed. The challenge scores them, but it cannot verify how they were made: the observations they are scored on are public. ',
     'Real-time forecasts are the evaluation of record. The Real time column compares each model’s real-time skill with its reforecast skill over all reference dates, in the same months of the year.');
-  return [title, controls, leaderboard, events, details, note];
+  return [title, controls, leaderboard, explorerCard(set, board, state, ctx), events, details, note];
 }
 
 // What reforecasts are, and what part they play in the challenge.
@@ -256,16 +358,19 @@ export function init() {
     const state = {
       set: index.sets.some((s) => s.id === saved.set) ? saved.set : index.sets[0].id,
       variable: saved.variable,
+      position: saved.position || null,
       period: saved.period || 'all',
       horizon: (meta.horizons || []).includes(Number(saved.horizon)) ? Number(saved.horizon) : null,
       show: ['all', 'participants', 'baselines'].includes(saved.show) ? saved.show : 'all',
       mine: remembered('my-model') || '',
+      explorer: { site: null, date: null, position: null, followed: null, selected: null },
     };
     const body = h('div', { class: 'stack' });
     const picker = h('div');
     const ctx = {
       info, horizons: meta.horizons || [], label: (v) => names.get(v) || v, minForecasts: meta.min_forecasts || 5,
       set: (change) => { Object.assign(state, change); draw(); },
+      redraw: () => draw(),
     };
 
     async function draw() {
@@ -278,9 +383,12 @@ export function init() {
       // the year the set has, else all reference dates.
       const known = ((board && board.variables) || []).map((v) => v.variable);
       if (state.variable !== 'all' && !known.includes(state.variable)) state.variable = known[0] || 'all';
-      const periods = (view(board, state.variable, 'all').periods || []).map((p) => p.period);
+      // A position of this variable (the one chosen before, if it has it), else all of them.
+      const positions = state.variable === 'all' ? [] : (view(board, state.variable, 'all').positions || []);
+      if (!positions.some((p) => p.key === state.position)) state.position = null;
+      const periods = (view(board, state.variable, 'all', state.position).periods || []).map((p) => p.period);
       if (state.period !== 'all' && !periods.includes(state.period)) state.period = 'all';
-      writeState({ set: state.set, variable: state.variable, period: state.period, horizon: state.horizon, show: state.show });
+      writeState({ set: state.set, variable: state.variable, position: state.position, period: state.period, horizon: state.horizon, show: state.show });
       mount(body, ...setCards(set, board, state, ctx));
     }
 

@@ -37,3 +37,5 @@ export const resultsIndex = () => load('data/results/index.json', true);
 export const results = (name) => load(`data/results/${slug(name)}.json`, true);
 export const reforecasts = () => load('data/reforecasts.json', true);
 export const reforecast = (id) => load(`data/reforecast/${slug(id)}.json`, true);
+export const reforecastForecast = (id, variable, site, date) =>
+  load(`data/reforecast/${slug(id)}/${slug(variable)}__${slug(site)}__${date}.json`, true);
