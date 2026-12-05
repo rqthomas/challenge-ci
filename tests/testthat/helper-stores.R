@@ -68,3 +68,11 @@ local_scoring_store <- function(root, with_forecasts = TRUE, env = parent.frame(
   cfg
 }
 
+
+# A local parquet file as a data frame, read with the engine's duckdb (no extra package); its
+# folder names (e.g. reference_date=...) are not read as columns.
+read_parquet_file <- function(path) {
+  conn <- local_duckdb()
+  DBI::dbGetQuery(conn, paste0("SELECT * FROM read_parquet(", DBI::dbQuoteString(conn, path),
+                               ", hive_partitioning = false)"))
+}

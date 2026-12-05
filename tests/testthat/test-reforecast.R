@@ -241,7 +241,7 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
   folder <- reforecast_results_uri(cfg, "lakes-v1", "summaries", "team", "2024-02-01")
   stored <- list.files(file.path(dry_run_dir(), folder), full.names = TRUE)
   expect_length(stored, 1)
-  summaries <- nanoparquet::read_parquet(stored)
+  summaries <- read_parquet_file(stored)
   expect_equal(nrow(summaries), 6)
   expect_true(all(c("mean", "median", "sd", "quantile02.5", "quantile97.5") %in% names(summaries)))
   expect_false("reference_date" %in% names(summaries))
@@ -250,8 +250,7 @@ test_that("a set is built, its baseline scored, a team's forecast scored, and su
   # forecast file is still the forecast.
   expect_identical(config_get(cfg, "summaries_bucket"), config_get(cfg, "forecasts_bucket"))
   forecast_dir <- reforecast_results_uri(cfg, "lakes-v1", "forecasts", "team", "2024-02-01")
-  kept <- nanoparquet::read_parquet(list.files(file.path(dry_run_dir(), forecast_dir),
-                                               full.names = TRUE))
+  kept <- read_parquet_file(list.files(file.path(dry_run_dir(), forecast_dir), full.names = TRUE))
   expect_true(all(c("parameter", "prediction") %in% names(kept)))
 
   scores <- read_reforecast_scores(cfg, "lakes-v1")

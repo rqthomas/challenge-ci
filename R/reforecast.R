@@ -1257,7 +1257,7 @@ reforecast_periods <- function(scores, set) {
   periods <- purrr::map(blocks, function(b) {
     part <- scores[scored_month %in% b, ]
     if (nrow(part) == 0) return(NULL)
-    label <- paste0(month.abb[b[1]], "–", month.abb[b[length(b)]])
+    label <- paste0(month.abb[b[1]], "\u2013", month.abb[b[length(b)]])
     list(period = label, months = as.list(b), models = reforecast_board(part, NULL, set)$models)
   })
   purrr::compact(periods)
