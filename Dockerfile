@@ -27,7 +27,7 @@ RUN install2.r --error devtools remotes pkgload desc httr2 paws.storage duckdbfs
 RUN --mount=type=secret,id=github_pat \
     export GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null)" && \
     R -e "remotes::install_github('mitchelloharawild/distributional', ref = 'bb0427e')" && \
-    R -e "remotes::install_github('eco4cast/score4cast@f33c9e1352ad40bd743c072eb27c770bd18b0abe', upgrade = FALSE)" && \
+    R -e "remotes::install_github('eco4cast/score4cast@77536392bcb2ea6562ba97214a3a1992b8f901ae', upgrade = FALSE)" && \
     R -e "remotes::install_github('appelmar/gdalcubes@1193cbaead912277a8d7473ee7e538584431f5b6', upgrade = FALSE)" && \
     R -e "remotes::install_github('eco4cast/gefs4cast@6eb7675a95a3d8b1e604470f16dcbc182b1b4cd9', upgrade = FALSE)" && \
     R -e "remotes::install_github('cboettig/duckdbfs@0b48916e7b4085d951318e2bd42d14c9433fa182', upgrade = FALSE)"
